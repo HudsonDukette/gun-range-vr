@@ -135,6 +135,7 @@ namespace UnityEngine
         public Quaternion(float x, float y, float z, float w) { this.x = x; this.y = y; this.z = z; this.w = w; }
         public static Quaternion identity { get { return new Quaternion(0, 0, 0, 1); } }
         public Vector3 eulerAngles { get { return Vector3.zero; } }
+        public static Quaternion AngleAxis(float angle, Vector3 axis) { return identity; }
         public static Quaternion Euler(float x, float y, float z) { return identity; }
         public static Quaternion Euler(Vector3 v) { return identity; }
         public static Quaternion LookRotation(Vector3 forward) { return identity; }
@@ -243,7 +244,7 @@ namespace UnityEngine
         public static void IgnoreCollision(Collider a, Collider b) { }
         public static int RaycastNonAlloc(Vector3 o, Vector3 d, RaycastHit[] buf, float max, int mask, QueryTriggerInteraction q) { return 0; }
     }
-    public class Collider : Component { public bool enabled { get; set; } }
+    public class Collider : Component { public bool enabled { get; set; } public Vector3 ClosestPoint(Vector3 position) { return position; } }
     public class BoxCollider : Collider { public Vector3 center { get; set; } public Vector3 size { get; set; } }
     public class CapsuleCollider : Collider { public Vector3 center { get; set; } public float radius { get; set; } public float height { get; set; } public int direction { get; set; } }
     public class SphereCollider : Collider { public Vector3 center { get; set; } public float radius { get; set; } }
