@@ -180,6 +180,7 @@ namespace GunRange.EditorTools
             PlayerSettings.colorSpace = ColorSpace.Linear;
             PlayerSettings.gpuSkinning = true;
             PlayerSettings.MTRendering = true;
+            PlayerSettings.Android.applicationEntry = AndroidApplicationEntry.Activity;
             PlayerSettings.Android.forceInternetPermission = false;
             PlayerSettings.Android.forceSDCardPermission = false;
             PlayerSettings.Android.minifyRelease = false;
@@ -282,74 +283,56 @@ namespace GunRange.EditorTools
                 log += "OpenXR loader assigned for Android: " + assigned + ". ";
                 AssetDatabase.SaveAssets();
 
-                // Enable the Quest feature set by feature id.
-                Type fh = FindType("UnityEditor.XR.OpenXR.Features.FeatureHelpers");
-                if (fh != null)
-                {
-                    MethodInfo refresh = fh.GetMethod("RefreshFeatures", BindingFlags.Static | BindingFlags.Public);
-                    if (refresh != null) refresh.Invoke(null, new object[] { BuildTargetGroup.Android });
-                    MethodInfo getAll = fh.GetMethod("GetAllFeatureInfo", BindingFlags.Static | BindingFlags.Public);
-                    if (getAll != null)
-                    {
-                        object info = getAll.Invoke(null, new object[] { BuildTargetGroup.Android });
-                        FieldInfo featuresField = info.GetType().GetField("Features");
-                        IEnumerable list = featuresField != null ? featuresField.GetValue(info) as IEnumerable : null;
-                        int enabledCount = 0;
-                        string enabledIds = "";
-                        if (list != null)
-                        {
-                            foreach (object fi in list)
-                            {
-                                if (fi == null) continue;
-                                Type ft = fi.GetType();
-                                FieldInfo attrField = ft.GetField("Attribute");
-                                FieldInfo featField = ft.GetField("Feature");
-                                if (attrField == null || featField == null) continue;
-                                object attr = attrField.GetValue(fi);
-                                object feature = featField.GetValue(fi);
-                                if (attr == null || feature == null) continue;
-                                FieldInfo idField = attr.GetType().GetField("FeatureId");
-                                string id = idField != null ? idField.GetValue(attr) as string : null;
-                                if (string.IsNullOrEmpty(id)) continue;
-                                bool want = false;
-                                for (int k = 0; k < QuestFeatureIds.Length; k++) if (QuestFeatureIds[k] == id) { want = true; break; }
-                                if (!want) continue;
-                                PropertyInfo en = feature.GetType().GetProperty("enabled");
-                                if (en == null || !en.CanWrite) continue;
-                                en.SetValue(feature, true, null);
-                                enabledCount++;
-                                enabledIds += id + " ";
-                                UnityEngine.Object fo = feature as UnityEngine.Object;
-                                if (fo != null) EditorUtility.SetDirty(fo);
-                            }
-                        }
-                        log += "OpenXR features enabled (" + enabledCount + "): " + enabledIds + ". ";
-                        if (enabledCount < 3) log += "(Expected at least Meta Quest Support, Oculus Touch and Hand Tracking. Enable the missing ones by hand in Project Settings > XR Plug-in Management > OpenXR.) ";
-                    }
-                }
-                else
-                {
-                    log += "FeatureHelpers type not found; enable Quest features by hand in Project Settings > XR Plug-in Management > OpenXR. ";
-                }
-
-                // Multi-view (single pass instanced) is the fast render mode on Quest.
+                // Enable the Quest feature set by feature id (directly on the OpenXR settings asset).
                 Type settingsType = FindType("UnityEngine.XR.OpenXR.OpenXRSettings");
+                object settings = null;
                 if (settingsType != null)
                 {
-                    MethodInfo getSettings = settingsType.GetMethod("GetSettingsForBuildTargetGroup", BindingFlags.Static | BindingFlags.Public);
-                    object settings = getSettings != null ? getSettings.Invoke(null, new object[] { BuildTargetGroup.Android }) : null;
-                    if (settings != null)
+                    MethodInfo getSettings = null;
+                    MethodInfo[] sms = settingsType.GetMethods(BindingFlags.Static | BindingFlags.Public);
+                    for (int m = 0; m < sms.Length; m++)
                     {
-                        PropertyInfo rm = settingsType.GetProperty("renderMode");
-                        if (rm != null && rm.CanWrite && rm.PropertyType.IsEnum)
+                        ParameterInfo[] ps = sms[m].GetParameters();
+                        if (sms[m].Name == "GetSettingsForBuildTargetGroup" && ps.Length == 1 && ps[0].ParameterType == typeof(BuildTargetGroup)) { getSettings = sms[m]; break; }
+                    }
+                    settings = getSettings != null ? getSettings.Invoke(null, new object[] { BuildTargetGroup.Android }) : null;
+                }
+                int enabledCount = 0;
+                string enabledIds = "";
+                if (settings != null)
+                {
+                    MethodInfo getFeatures = null;
+                    MethodInfo[] fms = settingsType.GetMethods(BindingFlags.Instance | BindingFlags.Public);
+                    for (int m = 0; m < fms.Length; m++)
+                    {
+                        if (fms[m].Name == "GetFeatures" && !fms[m].IsGenericMethod && fms[m].GetParameters().Length == 0) { getFeatures = fms[m]; break; }
+                    }
+                    IEnumerable feats = getFeatures != null ? getFeatures.Invoke(settings, null) as IEnumerable : null;
+                    if (feats != null)
+                    {
+                        foreach (object feature in feats)
                         {
-                            try { rm.SetValue(settings, Enum.Parse(rm.PropertyType, "SinglePassInstanced"), null); }
-                            catch (Exception) { }
+                            if (feature == null) continue;
+                            Type ft = feature.GetType();
+                            FieldInfo idField = ft.GetField("featureIdInternal", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                            string id = idField != null ? idField.GetValue(feature) as string : null;
+                            if (string.IsNullOrEmpty(id)) continue;
+                            bool want = false;
+                            for (int k = 0; k < QuestFeatureIds.Length; k++) if (QuestFeatureIds[k] == id) { want = true; break; }
+                            if (!want) continue;
+                            PropertyInfo en = ft.GetProperty("enabled", BindingFlags.Instance | BindingFlags.Public);
+                            if (en == null || !en.CanWrite) continue;
+                            en.SetValue(feature, true, null);
+                            enabledCount++;
+                            enabledIds += id + " ";
+                            UnityEngine.Object fo = feature as UnityEngine.Object;
+                            if (fo != null) EditorUtility.SetDirty(fo);
                         }
-                        UnityEngine.Object so = settings as UnityEngine.Object;
-                        if (so != null) EditorUtility.SetDirty(so);
                     }
                 }
+                log += "OpenXR features enabled (" + enabledCount + "): " + enabledIds + ". ";
+                if (enabledCount < QuestFeatureIds.Length)
+                    log += "(Expected " + QuestFeatureIds.Length + " Quest features. Enable the missing ones by hand in Project Settings > XR Plug-in Management > OpenXR.) ";
                 AssetDatabase.SaveAssets();
                 return assigned;
             }
