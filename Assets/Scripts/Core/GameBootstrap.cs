@@ -25,6 +25,13 @@ namespace GunRange
         int frames;
         bool probeRedone;
 
+        const float WalkSpeed = 2.2f;          // metres per second at full left stick
+        const float TurnSpeedDeg = 110f;       // smooth turn, degrees per second at full right stick
+        const float SnapTurnDeg = 30f;
+        float verticalVel;
+        bool snapTurn;                         // false = smooth turn (default), true = 30 degree snap turn
+        readonly Vector3 startPos = new Vector3(0f, 0f, 0f);
+
         void Awake()
         {
             Instance = this;
@@ -40,6 +47,9 @@ namespace GunRange
             QualitySettings.realtimeReflectionProbes = true;
             // Wheel bullet probes never touch physics bodies (raycasts still hit them).
             for (int i = 0; i < 16; i++) if (i != Layers.CarProbe) Physics.IgnoreLayerCollision(Layers.CarProbe, i, true);
+            // The player capsule and the hands share the Hand layer. Let them pass through each other,
+            // so a hand never pushes the player and the two hands never block each other.
+            Physics.IgnoreLayerCollision(Layers.Hand, Layers.Hand, true);
             QualitySettings.pixelLightCount = 6;
             QualitySettings.shadowDistance = 26f;
             QualitySettings.shadowResolution = ShadowResolution.Medium;
@@ -63,7 +73,7 @@ namespace GunRange
             playerCc = playerRoot.gameObject.AddComponent<CharacterController>();
             playerCc.height = 1.60f;
             playerCc.radius = 0.28f;
-            playerCc.center = new Vector3(0f, 0.85f, 0f);
+            playerCc.center = new Vector3(0f, 0.80f, 0f);
             playerCc.stepOffset = 0.30f;
             playerCc.slopeLimit = 45f;
             playerCc.skinWidth = 0.03f;
@@ -144,25 +154,66 @@ namespace GunRange
             }
         }
 
-        /// <summary>Smooth walk on the left stick, 30 degree snap turn on the right stick (off while driving the car).</summary>
+        /// <summary>
+        /// Walking is always on: left stick walks smoothly in the direction the head looks,
+        /// right stick turns smoothly. Press the left controller menu button to switch the right stick
+        /// to 30 degree snap turn. Gravity keeps the player on the floor. Walls, the bench and the car
+        /// are solid colliders, so the player cannot walk through them. Turning is off while driving the car.
+        /// </summary>
         void UpdateLocomotion(float dt)
         {
             if (playerCc == null || cam == null) return;
+
+            // Turn mode: smooth (default) or snap. Toggle with the left menu button.
+            if (left != null && left.menuDown)
+            {
+                snapTurn = !snapTurn;
+                left.Haptic(0.3f, 0.05f);
+            }
+
+            // ---- walk on the left stick (relative to the head direction) ----
             Vector2 mv = (left != null && left.tracked) ? left.stick : Vector2.zero;
             if (mv.magnitude < 0.15f) mv = Vector2.zero;
             float yaw = cam.transform.eulerAngles.y;
             Vector3 move = Quaternion.Euler(0f, yaw, 0f) * new Vector3(mv.x, 0f, mv.y);
             if (move.sqrMagnitude > 1f) move.Normalize();
-            Vector3 v = move * 2.2f;
-            v.y = -1.5f;
+
+            // ---- gravity: the capsule stays on the floor and never drops through it ----
+            if (playerCc.isGrounded && verticalVel < 0f) verticalVel = -2f;
+            else verticalVel -= 9.81f * dt;
+            if (verticalVel < -20f) verticalVel = -20f;
+
+            Vector3 v = move * WalkSpeed;
+            v.y = verticalVel;
             playerCc.Move(v * dt);
 
+            // Safety net: if the player ever ends up under the floor, put him back at the start.
+            if (playerRoot.position.y < -1.5f)
+            {
+                playerRoot.position = startPos;
+                verticalVel = 0f;
+            }
+
+            // ---- turn on the right stick (not while the car key is held) ----
             bool driving = (left != null && left.held != null && left.held.kind == GrabKind.CarKey) ||
                            (right != null && right.held != null && right.held.kind == GrabKind.CarKey);
-            if (!driving && right != null && right.tracked && (right.stickLeftDown || right.stickRightDown))
+            if (driving || right == null || !right.tracked) return;
+            Vector3 head = cam.transform.position;
+            if (snapTurn)
             {
-                Vector3 head = cam.transform.position;
-                playerRoot.RotateAround(head, Vector3.up, right.stickLeftDown ? -30f : 30f);
+                if (right.stickLeftDown || right.stickRightDown)
+                    playerRoot.RotateAround(head, Vector3.up, right.stickLeftDown ? -SnapTurnDeg : SnapTurnDeg);
+            }
+            else
+            {
+                float tx = right.stick.x;
+                float mag = Mathf.Abs(tx);
+                if (mag > 0.2f)
+                {
+                    float t = Mathf.Clamp01((mag - 0.2f) / 0.8f);
+                    float ang = (tx > 0f ? 1f : -1f) * t * TurnSpeedDeg * dt;
+                    playerRoot.RotateAround(head, Vector3.up, ang);
+                }
             }
         }
 

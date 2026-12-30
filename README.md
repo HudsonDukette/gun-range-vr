@@ -75,11 +75,12 @@ Command line version (optional):
 
 | Action | Quest Touch controller | Hand tracking |
 |---|---|---|
-| Walk | Left thumbstick | - |
-| Snap turn (30 degrees) | Right thumbstick left / right (off while driving) | - |
-| Hold / pick up a gun, magazine, shell, car key | Grip button near the object | Close the hand (fist) at the object |
+| Walk | Left thumbstick (smooth, always on) | - |
+| Turn | Right thumbstick (smooth, always on). Press the left controller menu button to switch to 30 degree snap turn (off while driving) | - |
+| Pick up a gun | Touch any part of the gun with your hand and squeeze the grip button: the gun snaps into the shooting grip of that hand. Works with the left hand or the right hand, for all three guns | Close the hand (fist) while touching the gun |
+| Hold / pick up a magazine, shell, car key | Grip button near the object | Close the hand (fist) at the object |
 | Fire | Trigger | Curl the index finger |
-| Drop | Release grip, or B / Y | Open the hand |
+| Drop | Release grip, or B / Y. A gun falls onto the bench or the floor and can be picked up again | Open the hand |
 | Magazine out | A / X while holding a gun, or push the magazine release, or grab the magazine and pull | Push the magazine release, or pinch the magazine and pull |
 | Insert magazine | Carry a spare magazine to the magazine well (it snaps in when close and aligned) | Same |
 | Slide / bolt release when locked back | A / X, or push the slide stop / bolt catch with the other hand | Push the button with the other hand |
@@ -103,6 +104,11 @@ the shooting line shows score, best, hits/shots and accuracy.
   shell tube, moving fore-end with bars, shell lifter, loading port, red 12 ga shells.
 - **Rifle (M4 / AR-15 5.56 style)**: 30+1, full auto at 700 rpm (selector switches to SEMI), bolt carrier,
   charging handle, gas block and tube, handguard with rails, buffer tube and stock, 30-round magazine.
+
+**All three guns start on the bench**, lying on their sides and spaced apart: shotgun on the left, pistol in the
+middle, rifle on the right, muzzles pointing to your right and sights toward you. Walk up, touch any gun and
+squeeze the grip button: it snaps into the shooting grip of that hand (left or right). Squeeze the grip again
+(or press B / Y) to drop it; it falls onto the bench or the floor and can be picked up again.
 
 **The car: a modern mid-engine sports coupe (candy red metallic, clear coat)**
 - **Shape**: 4.5 m long, 1.96 m wide, 1.22 m high coupe. Sculpted body built from lofted cross-sections:
@@ -140,8 +146,9 @@ scored by ring (lane 2, 8 m), 2 swinging steel gongs (lane 3, 12-15 m).
 
 **Input and hands**: Quest Touch controllers (grip / trigger / buttons / thumbsticks + haptics) and a fallback
 to hand tracking (XR Hands) when the controllers are idle. Palm + 5 fingers with 3 bones each, all with
-colliders. Smooth walking on the left stick with a CharacterController so you can walk into the car bay and
-around the car.
+colliders. Walking is always on: a CharacterController moves you smoothly on the left stick in the direction you
+look; the right stick turns smoothly; the left menu button switches to 30 degree snap turn. Gravity and floor
+collision keep you on the floor, and walls, the bench and the car are solid, so you cannot walk through them.
 
 ## 6. Project layout
 
@@ -178,6 +185,11 @@ Tools/CompileCheck/              dotnet stub project used to compile-check the s
   section table in `CarModels.BuildBody` and the track/axle constants at the top of `CarModels`.
 - **Driving**: the car is remote-controlled from the key fob because the player cannot sit in it. Steering
   sensitivity, grip and top speed are untested on a device. Release the key (or press B/Y) to stop.
+- **Gun pickup**: the gun grab uses "hand touches the gun collider + grip button" with a 7.5 cm reach in
+  `VRHand.FindTouchedGun`. If pickup feels too easy or too hard, change `bestD` there. A hand that touches a
+  gun on the bench without pressing grip will push the gun slightly, like a real object.
+- **Walking and turning**: walk 2.2 m/s, smooth turn 110 deg/s at full stick. Both are constants at the top of
+  `GameBootstrap.cs`. Snap turn is 30 degrees per stick flick.
 - **Hand tracking** needs the two hand-tracking OpenXR features enabled. It only takes over when both
   controllers are idle/off; controllers always win when they are tracked.
 - **Rendering**: built-in render pipeline, one real-time reflection probe rendered at start and again after
