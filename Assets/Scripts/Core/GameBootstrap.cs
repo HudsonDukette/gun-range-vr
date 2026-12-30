@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -34,35 +35,42 @@ namespace GunRange
 
         void Awake()
         {
-            Instance = this;
+            try
+            {
+                Instance = this;
 
-            // Materials / shaders / sounds / effects first (everything else depends on them).
-            MatLib.Init();
-            Sfx.Init(transform);
-            Fx.Init(transform);
-            Casings.Init(transform);
+                // Materials / shaders / sounds / effects first (everything else depends on them).
+                MatLib.Init();
+                Sfx.Init(transform);
+                Fx.Init(transform);
+                Casings.Init(transform);
 
-            Application.targetFrameRate = 72;
-            QualitySettings.vSyncCount = 0;
-            QualitySettings.realtimeReflectionProbes = true;
-            // Wheel bullet probes never touch physics bodies (raycasts still hit them).
-            for (int i = 0; i < 16; i++) if (i != Layers.CarProbe) Physics.IgnoreLayerCollision(Layers.CarProbe, i, true);
-            // The player capsule and the hands share the Hand layer. Let them pass through each other,
-            // so a hand never pushes the player and the two hands never block each other.
-            Physics.IgnoreLayerCollision(Layers.Hand, Layers.Hand, true);
-            QualitySettings.pixelLightCount = 6;
-            QualitySettings.shadowDistance = 26f;
-            QualitySettings.shadowResolution = ShadowResolution.Medium;
-            QualitySettings.antiAliasing = 2;
-            RenderSettings.ambientMode = AmbientMode.Flat;
-            RenderSettings.ambientLight = new Color(0.13f, 0.14f, 0.17f);
-            RenderSettings.fog = false;
-            RenderSettings.skybox = null;
+                Application.targetFrameRate = 72;
+                QualitySettings.vSyncCount = 0;
+                QualitySettings.realtimeReflectionProbes = true;
+                // Wheel bullet probes never touch physics bodies (raycasts still hit them).
+                for (int i = 0; i < 16; i++) if (i != Layers.CarProbe) Physics.IgnoreLayerCollision(Layers.CarProbe, i, true);
+                // The player capsule and the hands share the Hand layer. Let them pass through each other,
+                // so a hand never pushes the player and the two hands never block each other.
+                Physics.IgnoreLayerCollision(Layers.Hand, Layers.Hand, true);
+                QualitySettings.pixelLightCount = 6;
+                QualitySettings.shadowDistance = 26f;
+                QualitySettings.shadowResolution = ShadowResolution.Medium;
+                QualitySettings.antiAliasing = 2;
+                RenderSettings.ambientMode = AmbientMode.Flat;
+                RenderSettings.ambientLight = new Color(0.13f, 0.14f, 0.17f);
+                RenderSettings.fog = false;
+                RenderSettings.skybox = null;
 
-            BuildPlayer();
-            RangeBuilder.Build(transform);
+                BuildPlayer();
+                RangeBuilder.Build(transform);
 
-            originTryUntil = Time.time + 4f;
+                originTryUntil = Time.time + 4f;
+            }
+            catch (Exception e)
+            {
+                Debug.LogException(e);
+            }
         }
 
         void BuildPlayer()

@@ -11,127 +11,174 @@ namespace GunRange
 {
     /// <summary>
     /// Writes a plain-text boot/crash log from the earliest possible moment so a crash loop on the
-    /// headset leaves a record on disk. No adb needed:
-    ///   Quest 3 > Internal shared storage > Android > data > com.hudson.gunrangevr > files > gunrange-log.txt
-    ///   Quest 3 > Internal shared storage > Download > gunrange-log.txt
-    /// The log is appended across launches and capped in size.
+    /// headset leaves a record on disk. No adb needed. Copies are written to:
+    ///   1. Quest 3 > Internal shared storage > Android > data > com.hudson.gunrangevr > files > gunrange-log.txt
+    ///      (getExternalFilesDir and Application.persistentDataPath, same folder; appended across launches)
+    ///   2. Quest 3 > Internal shared storage > Download > gunrange-log.txt (MediaStore Downloads, or a direct file if allowed)
+    /// Every sink is optional: if one fails the others still run. No method here throws.
     /// </summary>
     public static class BootLog
     {
         public const string LogName = "gunrange-log.txt";
-        const int MaxFileBytes = 2 * 1024 * 1024;      // trim each file when it grows past 2 MB
-        const int MaxBytesPerLaunch = 1024 * 1024;     // never write more than 1 MB in one run
+        const int MaxFileBytes = 2 * 1024 * 1024;
+        const int MaxBytesPerLaunch = 1024 * 1024;
 
         static readonly object gate = new object();
-        static bool inited;
-        static FileStream fileStream;
-        static StreamWriter fileWriter;
-        static string filePath = "";
+        static bool storageReady;
+        static bool bootLineWritten;
+        static bool eventsHooked;
+        static readonly List<string> sinkPaths = new List<string>();
+        static readonly List<StreamWriter> writers = new List<StreamWriter>();
+        static readonly List<FileStream> streams = new List<FileStream>();
+        static readonly List<string> sinkStatus = new List<string>();
         static AndroidJavaObject downloadStream;
+        static AndroidJavaObject downloadsContext;
         static int bytesThisLaunch;
         static bool sizeStop;
         static float nextHeartbeat;
         static int framesSeen;
         static string currentScene = "(none)";
         static float launchTime;
+        static string mainLogPath = "";
 
-        public static string LogFilePath { get { return filePath; } }
+        public static string LogFilePath { get { return mainLogPath; } }
+
+        // ---------------------------------------------------------------- runtime hooks (earliest first)
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void OnSubsystemRegistration()
         {
+            EnsureInit();
             WriteLine("[BootLog] SubsystemRegistration (runtime start)");
         }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterAssembliesLoaded)]
         static void OnAfterAssemblies()
         {
+            EnsureInit();
             WriteLine("[BootLog] AfterAssembliesLoaded");
         }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSplashScreen)]
         static void OnBeforeSplash()
         {
+            EnsureInit();
             WriteLine("[BootLog] BeforeSplashScreen");
         }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void BeforeSceneLoad()
         {
+            EnsureInit();
             try
             {
-                if (inited) return;
-                inited = true;
+                if (!eventsHooked)
+                {
+                    eventsHooked = true;
+                    Application.logMessageReceived += OnUnityLog;
+                    AppDomain.CurrentDomain.UnhandledException += OnUnhandledException;
+                    SceneManager.sceneLoaded += OnSceneLoaded;
+                    SceneManager.sceneUnloaded += OnSceneUnloaded;
+                    Application.quitting += OnQuitting;
+                }
                 launchTime = Time.realtimeSinceStartup;
-                InitStorage();
-                Application.logMessageReceived += OnUnityLog;
-                AppDomain.CurrentDomain.UnhandledException += OnUnhandledException;
-                SceneManager.sceneLoaded += OnSceneLoaded;
-                SceneManager.sceneUnloaded += OnSceneUnloaded;
-                Application.quitting += OnQuitting;
-
-                WriteLine("=== LAUNCH " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " ===");
-                WriteLine("[BootLog] BeforeSceneLoad; log file: " + filePath);
+                WriteLine("[BootLog] BeforeSceneLoad; main log: " + mainLogPath);
                 LogEnvironment();
 
-                GameObject go = new GameObject("GunRangeBootLog");
-                go.hideFlags = HideFlags.HideInHierarchy;
-                UnityEngine.Object.DontDestroyOnLoad(go);
-                go.AddComponent<BootLogHeartbeat>();
+                try
+                {
+                    GameObject go = new GameObject("GunRangeBootLog");
+                    go.hideFlags = HideFlags.HideInHierarchy;
+                    UnityEngine.Object.DontDestroyOnLoad(go);
+                    go.AddComponent<BootLogHeartbeat>();
+                }
+                catch (Exception e) { WriteLine("[BootLog] heartbeat create failed: " + e.Message); }
             }
             catch (Exception e)
             {
-                try { WriteLine("[BootLog] init error: " + e); } catch { }
+                try { WriteLine("[BootLog] BeforeSceneLoad error: " + e); } catch (Exception) { }
             }
         }
 
         // ---------------------------------------------------------------- storage
 
-        static void InitStorage()
+        static void EnsureInit()
         {
+            if (storageReady) return;
+            storageReady = true;
+            try { InitDiskSinks(); } catch (Exception) { }
+#if UNITY_ANDROID && !UNITY_EDITOR
+            try { InitAndroidSinks(); } catch (Exception) { }
+#endif
+            if (!bootLineWritten)
+            {
+                bootLineWritten = true;
+                WriteLine("=== LAUNCH " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " ===");
+                try
+                {
+                    WriteLine("[BootLog] sinks (" + sinkStatus.Count + "): " + string.Join("; ", sinkStatus.ToArray()) + " main=" + mainLogPath);
+                }
+                catch (Exception) { }
+                if (sinkStatus.Count == 0) WriteLine("[BootLog] no log sink was opened");
+            }
+        }
+
+        static void InitDiskSinks()
+        {
+            try
+            {
+                string p = Path.Combine(Application.persistentDataPath, LogName);
+                AddDiskSink(p, "persistentDataPath");
+            }
+            catch (Exception e) { sinkStatus.Add("persistentDataPath err:" + e.GetType().Name); }
+
 #if UNITY_ANDROID && !UNITY_EDITOR
             try
             {
-                AndroidJavaClass up = new AndroidJavaClass("com.unity3d.player.UnityPlayer");
-                AndroidJavaObject activity = up.GetStatic<AndroidJavaObject>("currentActivity");
-                if (activity != null)
+                AndroidJavaObject ctx = GetContext();
+                if (ctx != null)
                 {
-                    AndroidJavaObject ctx = activity.Call<AndroidJavaObject>("getApplicationContext");
-                    if (ctx == null) ctx = activity;
                     try
                     {
                         AndroidJavaObject dir = ctx.Call<AndroidJavaObject>("getExternalFilesDir", new object[] { null });
                         if (dir != null)
                         {
                             string basePath = dir.Call<string>("getAbsolutePath");
-                            filePath = Path.Combine(basePath, LogName);
+                            AddDiskSink(Path.Combine(basePath, LogName), "getExternalFilesDir");
                         }
                     }
-                    catch (Exception) { }
-                    try { OpenDownloadsStream(ctx); }
-                    catch (Exception) { downloadStream = null; }
+                    catch (Exception e) { sinkStatus.Add("getExternalFilesDir err:" + e.GetType().Name); }
                 }
+                else sinkStatus.Add("context=null");
             }
-            catch (Exception) { }
+            catch (Exception e) { sinkStatus.Add("ctx err:" + e.GetType().Name); }
 #endif
-            if (string.IsNullOrEmpty(filePath))
-            {
-                try { filePath = Path.Combine(Application.persistentDataPath, LogName); }
-                catch (Exception) { filePath = LogName; }
-            }
+        }
+
+        static void AddDiskSink(string path, string label)
+        {
+            if (string.IsNullOrEmpty(path)) return;
+            string full;
+            try { full = Path.GetFullPath(path); } catch (Exception) { full = path; }
+            for (int i = 0; i < sinkPaths.Count; i++)
+                if (sinkPaths[i] == full) { return; }
             try
             {
-                string dirName = Path.GetDirectoryName(filePath);
+                string dirName = Path.GetDirectoryName(full);
                 if (!string.IsNullOrEmpty(dirName) && !Directory.Exists(dirName)) Directory.CreateDirectory(dirName);
-                RotateDiskFile(filePath);
-                fileStream = new FileStream(filePath, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
-                fileWriter = new StreamWriter(fileStream, new UTF8Encoding(false));
-                fileWriter.AutoFlush = true;
+                RotateDiskFile(full);
+                FileStream fs = new FileStream(full, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
+                StreamWriter sw = new StreamWriter(fs, new UTF8Encoding(false));
+                sw.AutoFlush = true;
+                sinkPaths.Add(full);
+                streams.Add(fs);
+                writers.Add(sw);
+                if (string.IsNullOrEmpty(mainLogPath)) mainLogPath = full;
+                sinkStatus.Add("file(" + label + ")=" + full);
             }
-            catch (Exception)
+            catch (Exception e)
             {
-                fileWriter = null;
-                fileStream = null;
+                sinkStatus.Add("file(" + label + ") FAILED:" + e.GetType().Name);
             }
         }
 
@@ -145,7 +192,8 @@ namespace GunRange
                 byte[] all = File.ReadAllBytes(path);
                 int keep = MaxFileBytes / 2;
                 int start = all.Length - keep;
-                while (start < all.Length && all[start] != (byte)'\n') start++;
+                int tries = 0;
+                while (start < all.Length && all[start] != (byte)'\n' && tries < 4096) { start++; tries++; }
                 if (start >= all.Length) start = all.Length - keep;
                 byte[] tail = new byte[all.Length - start];
                 Buffer.BlockCopy(all, start, tail, 0, tail.Length);
@@ -161,77 +209,112 @@ namespace GunRange
         }
 
 #if UNITY_ANDROID && !UNITY_EDITOR
-        // Public Downloads copy through MediaStore (works on Android 10+ without storage permissions).
-        static void OpenDownloadsStream(AndroidJavaObject context)
+        static AndroidJavaObject GetContext()
         {
-            AndroidJavaObject resolver = context.Call<AndroidJavaObject>("getContentResolver");
-            AndroidJavaClass downloads = new AndroidJavaClass("android.provider.MediaStore$Downloads");
-            AndroidJavaObject collection = downloads.GetStatic<AndroidJavaObject>("EXTERNAL_CONTENT_URI");
-            AndroidJavaClass contentUris = new AndroidJavaClass("android.content.ContentUris");
-
-            long id = -1;
-            long size = 0;
-            AndroidJavaObject cursor = resolver.Call<AndroidJavaObject>("query", collection, new string[] { "_id", "_size" }, "_display_name=?", new string[] { LogName }, null);
-            if (cursor != null)
-            {
-                try
-                {
-                    if (cursor.Call<bool>("moveToFirst"))
-                    {
-                        id = cursor.Call<long>("getLong", 0);
-                        if (!cursor.Call<bool>("isNull", 1)) size = cursor.Call<long>("getLong", 1);
-                    }
-                }
-                finally { cursor.Call("close"); }
-            }
-
-            AndroidJavaObject uri = null;
-            if (id >= 0)
-            {
-                uri = contentUris.CallStatic<AndroidJavaObject>("withAppendedId", collection, id);
-            }
-            else
-            {
-                AndroidJavaObject cv = new AndroidJavaObject("android.content.ContentValues");
-                cv.Call("put", "_display_name", LogName);
-                cv.Call("put", "mime_type", "text/plain");
-                cv.Call("put", "_relative_path", "Download/");
-                cv.Call("put", "is_pending", 1);
-                uri = resolver.Call<AndroidJavaObject>("insert", collection, cv);
-            }
-            if (uri == null) return;
-
-            bool append = true;
-            if (size > MaxFileBytes)
-            {
-                // Keep only the tail of the old Downloads copy, then append from there.
-                try
-                {
-                    byte[] tail = ReadStreamTail(resolver, uri, MaxFileBytes / 2);
-                    AndroidJavaObject outStream = resolver.Call<AndroidJavaObject>("openOutputStream", uri, "wt");
-                    if (outStream != null && tail != null)
-                    {
-                        outStream.Call("write", tail);
-                        outStream.Call("flush");
-                        outStream.Call("close");
-                        outStream.Dispose();
-                    }
-                }
-                catch (Exception) { }
-            }
-
             try
             {
-                downloadStream = resolver.Call<AndroidJavaObject>("openOutputStream", uri, append ? "wa" : "wt");
+                AndroidJavaClass up = new AndroidJavaClass("com.unity3d.player.UnityPlayer");
+                AndroidJavaObject act = up.GetStatic<AndroidJavaObject>("currentActivity");
+                if (act == null) return null;
+                try
+                {
+                    AndroidJavaObject app = act.Call<AndroidJavaObject>("getApplicationContext");
+                    if (app != null) return app;
+                }
+                catch (Exception) { }
+                return act;
             }
-            catch (Exception)
-            {
-                try { downloadStream = resolver.Call<AndroidJavaObject>("openOutputStream", uri, "wt"); }
-                catch (Exception) { downloadStream = null; }
-            }
+            catch (Exception) { return null; }
+        }
 
-            if (downloadStream != null)
+        static void InitAndroidSinks()
+        {
+            // Direct public Download file (works only if the OS allows it; harmless if it fails).
+            try { AddDiskSink("/storage/emulated/0/Download/" + LogName, "publicDownload"); }
+            catch (Exception) { }
+
+            // MediaStore Downloads copy (works on Android 10+ without storage permissions).
+            try
             {
+                AndroidJavaObject ctx = GetContext();
+                if (ctx == null) { sinkStatus.Add("mediastore skipped: no context"); return; }
+                downloadsContext = ctx;
+                OpenDownloadsMediaStore(ctx);
+            }
+            catch (Exception e) { sinkStatus.Add("mediastore err:" + e.GetType().Name); }
+        }
+
+        static void OpenDownloadsMediaStore(AndroidJavaObject context)
+        {
+            try
+            {
+                AndroidJavaObject resolver = context.Call<AndroidJavaObject>("getContentResolver");
+                AndroidJavaClass downloads = new AndroidJavaClass("android.provider.MediaStore$Downloads");
+                AndroidJavaObject collection = downloads.GetStatic<AndroidJavaObject>("EXTERNAL_CONTENT_URI");
+                AndroidJavaClass contentUris = new AndroidJavaClass("android.content.ContentUris");
+
+                long id = -1;
+                long size = 0;
+                try
+                {
+                    AndroidJavaObject cursor = resolver.Call<AndroidJavaObject>("query", collection, new string[] { "_id", "_size" }, "_display_name=?", new string[] { LogName }, null);
+                    if (cursor != null)
+                    {
+                        try
+                        {
+                            if (cursor.Call<bool>("moveToFirst"))
+                            {
+                                id = cursor.Call<long>("getLong", 0);
+                                if (!cursor.Call<bool>("isNull", 1)) size = cursor.Call<long>("getLong", 1);
+                            }
+                        }
+                        finally { cursor.Call("close"); cursor.Dispose(); }
+                    }
+                }
+                catch (Exception e) { sinkStatus.Add("ms query err:" + e.GetType().Name); }
+
+                AndroidJavaObject uri = null;
+                if (id >= 0)
+                {
+                    try { uri = contentUris.CallStatic<AndroidJavaObject>("withAppendedId", collection, id); }
+                    catch (Exception) { uri = null; }
+                }
+                if (uri == null)
+                {
+                    AndroidJavaObject cv = new AndroidJavaObject("android.content.ContentValues");
+                    cv.Call("put", "_display_name", LogName);
+                    cv.Call("put", "mime_type", "text/plain");
+                    cv.Call("put", "_relative_path", "Download/");
+                    cv.Call("put", "is_pending", 1);
+                    uri = resolver.Call<AndroidJavaObject>("insert", collection, cv);
+                }
+                if (uri == null) { sinkStatus.Add("mediastore insert=null"); return; }
+
+                if (size > MaxFileBytes)
+                {
+                    try
+                    {
+                        byte[] tail = ReadStreamTail(resolver, uri, MaxFileBytes / 2);
+                        AndroidJavaObject outStream = resolver.Call<AndroidJavaObject>("openOutputStream", uri, "wt");
+                        if (outStream != null && tail != null)
+                        {
+                            outStream.Call("write", tail);
+                            outStream.Call("flush");
+                            outStream.Call("close");
+                            outStream.Dispose();
+                        }
+                    }
+                    catch (Exception) { }
+                }
+
+                try { downloadStream = resolver.Call<AndroidJavaObject>("openOutputStream", uri, "wa"); }
+                catch (Exception)
+                {
+                    try { downloadStream = resolver.Call<AndroidJavaObject>("openOutputStream", uri, "wt"); }
+                    catch (Exception) { downloadStream = null; }
+                }
+                if (downloadStream == null) { sinkStatus.Add("mediastore openOutputStream=null"); return; }
+
                 try
                 {
                     AndroidJavaObject cv = new AndroidJavaObject("android.content.ContentValues");
@@ -239,7 +322,9 @@ namespace GunRange
                     resolver.Call<int>("update", uri, cv, null, null);
                 }
                 catch (Exception) { }
+                sinkStatus.Add("mediastore=Download/" + LogName);
             }
+            catch (Exception e) { sinkStatus.Add("mediastore open err:" + e.GetType().Name); }
         }
 
         static byte[] ReadStreamTail(AndroidJavaObject resolver, AndroidJavaObject uri, int keep)
@@ -293,13 +378,13 @@ namespace GunRange
                     }
                     bytesThisLaunch += bytes.Length;
 
-                    if (fileWriter != null)
+                    for (int i = 0; i < writers.Count; i++)
                     {
                         try
                         {
-                            fileWriter.Write(stamped);
-                            fileWriter.Flush();
-                            if (fileStream != null) fileStream.Flush();
+                            writers[i].Write(stamped);
+                            writers[i].Flush();
+                            if (streams[i] != null) streams[i].Flush();
                         }
                         catch (Exception) { }
                     }
@@ -448,7 +533,6 @@ namespace GunRange
             }
         }
 
-        // Called every frame by the heartbeat component.
         public static void Tick()
         {
             try
@@ -461,9 +545,9 @@ namespace GunRange
                 float now = Time.realtimeSinceStartup;
                 if (now >= nextHeartbeat)
                 {
-                    nextHeartbeat = now + (now - launchTime < 30f ? 1f : 5f);
+                    nextHeartbeat = now + (launchTime > 0f && now - launchTime < 30f ? 1f : 5f);
                     Raw("[Heartbeat]", "frame=" + Time.frameCount + " awake=" + now.ToString("0.00") + " scene='" + currentScene + "' roots=" + CountActiveRoots() + " xrActive=" + XRSettings.isDeviceActive);
-                    if (framesSeen > 20 && now - launchTime < 10f && now - launchTime > 0f && framesSeen < 40)
+                    if (framesSeen > 20 && launchTime > 0f && now - launchTime < 10f && framesSeen < 40)
                         LogXRState();
                 }
             }
