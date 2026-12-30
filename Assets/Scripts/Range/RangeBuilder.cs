@@ -94,56 +94,63 @@ namespace GunRange
                 BoxPrim(t, "LightPanelBay" + i, new Vector3(-7.4f, 3.30f, 0.8f + i * 3.4f), new Vector3(3.6f, 0.06f, 0.55f), MatLib.LightPanel, Layers.Env, false);
             }
 
-            // ---------------- shooting bench ----------------
-            BoxPrim(t, "BenchTop", new Vector3(0f, 0.92f, 0.72f), new Vector3(2.9f, 0.06f, 0.60f), MatLib.BenchTop, Layers.Prop);
-            BoxPrim(t, "BenchApron", new Vector3(0f, 0.84f, 0.43f), new Vector3(2.80f, 0.10f, 0.03f), MatLib.BenchFrame, Layers.Prop);
+            // ---------------- shooting bench (3.6 m wide, 0.68 m deep: room for three guns lying side by side) ----------------
+            // Top surface is at y = 0.95. Front edge z = 0.42, back edge z = 1.10.
+            BoxPrim(t, "BenchTop", new Vector3(0f, 0.92f, 0.76f), new Vector3(3.60f, 0.06f, 0.68f), MatLib.BenchTop, Layers.Prop);
+            BoxPrim(t, "BenchApron", new Vector3(0f, 0.84f, 0.43f), new Vector3(3.50f, 0.10f, 0.03f), MatLib.BenchFrame, Layers.Prop);
             for (int ix = 0; ix < 2; ix++)
                 for (int iz = 0; iz < 2; iz++)
-                    BoxPrim(t, "BenchLeg", new Vector3(ix == 0 ? -1.36f : 1.36f, 0.45f, iz == 0 ? 0.49f : 0.95f), new Vector3(0.07f, 0.90f, 0.07f), MatLib.BenchFrame, Layers.Prop);
+                    BoxPrim(t, "BenchLeg", new Vector3(ix == 0 ? -1.66f : 1.66f, 0.45f, iz == 0 ? 0.49f : 1.03f), new Vector3(0.07f, 0.90f, 0.07f), MatLib.BenchFrame, Layers.Prop);
             // low rail at the back of the bench so loose items stay on it
-            BoxPrim(t, "BenchRail", new Vector3(0f, 0.975f, 1.005f), new Vector3(2.86f, 0.05f, 0.025f), MatLib.BenchFrame, Layers.Prop);
+            BoxPrim(t, "BenchRail", new Vector3(0f, 0.975f, 1.085f), new Vector3(3.50f, 0.05f, 0.025f), MatLib.BenchFrame, Layers.Prop);
 
             // ---------------- lights ----------------
             AddLight(t, "KeyLight", LightType.Directional, new Vector3(0f, 3f, 2f), new Vector3(52f, -28f, 0f), new Color(1f, 0.96f, 0.90f), 0.55f, 0f, 0f, true);
             AddLight(t, "LaneSpotL", LightType.Spot, new Vector3(-2.0f, 3.15f, 8.5f), new Vector3(74f, 0f, 0f), new Color(1f, 0.95f, 0.86f), 2.9f, 26f, 92f, false);
             AddLight(t, "LaneSpotC", LightType.Spot, new Vector3(0f, 3.15f, 8.5f), new Vector3(74f, 0f, 0f), new Color(1f, 0.95f, 0.86f), 2.9f, 26f, 92f, true);
             AddLight(t, "LaneSpotR", LightType.Spot, new Vector3(2.0f, 3.15f, 8.5f), new Vector3(74f, 0f, 0f), new Color(1f, 0.95f, 0.86f), 2.9f, 26f, 92f, false);
-            AddLight(t, "BenchSpot", LightType.Spot, new Vector3(0f, 2.95f, 0.62f), new Vector3(90f, 0f, 0f), new Color(1f, 0.93f, 0.82f), 2.6f, 6.0f, 100f, false);
+            AddLight(t, "BenchSpot", LightType.Spot, new Vector3(0f, 2.95f, 0.80f), new Vector3(90f, 0f, 0f), new Color(1f, 0.93f, 0.82f), 2.6f, 7.5f, 112f, false);
             AddLight(t, "FillLight", LightType.Point, new Vector3(0f, 2.6f, -1.6f), Vector3.zero, new Color(0.80f, 0.88f, 1.0f), 0.9f, 9f, 0f, false);
             AddLight(t, "CarSpot", LightType.Spot, new Vector3(-6.7f, 3.15f, 1.6f), new Vector3(70f, 0f, 0f), new Color(1f, 0.96f, 0.90f), 2.8f, 16f, 100f, false);
             AddLight(t, "CarFill", LightType.Point, new Vector3(-9.2f, 2.5f, 6.5f), Vector3.zero, new Color(0.82f, 0.90f, 1.0f), 0.9f, 12f, 0f, false);
 
-            // ---------------- guns on the bench ----------------
-            Quaternion lying = Quaternion.Euler(0f, 90f, 0f) * Quaternion.Euler(0f, 0f, 90f);
-            GunController pistol = GunModels.BuildPistol();
-            pistol.transform.SetParent(world, true);
-            pistol.transform.SetPositionAndRotation(new Vector3(-0.55f, 0.985f, 0.88f), lying);
+            // ---------------- guns lying on the bench at start ----------------
+            // All three lie on their right sides with the top (sights) toward the player and the muzzle to the right.
+            // Local axes under 'lying': gun +Z (muzzle) -> world +X, gun +Y (top) -> world -Z, gun +X (right side) -> world -Y.
+            Quaternion lying = Quaternion.AngleAxis(180f, Vector3.right) * Quaternion.Euler(0f, 90f, 0f) * Quaternion.Euler(0f, 0f, 90f);
 
+            // Shotgun on the left, pistol in the middle, rifle on the right. Free bodies so they rest on the bench top.
             GunController shotgun = GunModels.BuildShotgun();
             shotgun.transform.SetParent(world, true);
-            shotgun.transform.SetPositionAndRotation(new Vector3(-0.35f, 0.985f, 0.60f), lying);
+            shotgun.transform.SetPositionAndRotation(new Vector3(-1.15f, 0.976f, 0.97f), lying);
+            PutGunOnBench(shotgun);
+
+            GunController pistol = GunModels.BuildPistol();
+            pistol.transform.SetParent(world, true);
+            pistol.transform.SetPositionAndRotation(new Vector3(-0.15f, 0.9775f, 0.90f), lying);
+            PutGunOnBench(pistol);
 
             GunController rifle = GunModels.BuildRifle();
             rifle.transform.SetParent(world, true);
-            rifle.transform.SetPositionAndRotation(new Vector3(0.80f, 0.985f, 0.60f), lying);
+            rifle.transform.SetPositionAndRotation(new Vector3(0.75f, 0.983f, 0.64f), lying);
+            PutGunOnBench(rifle);
 
-            // ---------------- spare magazines ----------------
-            Vector3 magFlat = new Vector3(90f, 0f, 0f);
-            SpareMag(GunKind.Pistol, 15, t, new Vector3(-1.16f, 0.975f, 0.80f), Quaternion.Euler(90f, 18f, 0f));
-            SpareMag(GunKind.Pistol, 15, t, new Vector3(-1.05f, 0.975f, 0.88f), Quaternion.Euler(90f, -12f, 0f));
-            SpareMag(GunKind.Pistol, 15, t, new Vector3(-1.22f, 0.975f, 0.90f), Quaternion.Euler(90f, 35f, 0f));
-            SpareMag(GunKind.Rifle, 30, t, new Vector3(-1.10f, 0.975f, 0.62f), Quaternion.Euler(90f, 30f, 0f));
-            SpareMag(GunKind.Rifle, 30, t, new Vector3(-0.86f, 0.975f, 0.70f), Quaternion.Euler(90f, -8f, 0f));
-            SpareMag(GunKind.Rifle, 30, t, new Vector3(1.12f, 0.975f, 0.72f), Quaternion.Euler(90f, 185f, 0f));
-            SpareMag(GunKind.Rifle, 30, t, new Vector3(1.22f, 0.975f, 0.88f), Quaternion.Euler(90f, 160f, 0f));
+            // ---------------- spare magazines (front left and the right strip, clear of the guns) ----------------
+            SpareMag(GunKind.Pistol, 15, t, new Vector3(-1.22f, 0.971f, 0.54f), Quaternion.Euler(90f, 18f, 0f));
+            SpareMag(GunKind.Pistol, 15, t, new Vector3(-1.13f, 0.971f, 0.68f), Quaternion.Euler(90f, -12f, 0f));
+            SpareMag(GunKind.Pistol, 15, t, new Vector3(-1.06f, 0.971f, 0.56f), Quaternion.Euler(90f, 35f, 0f));
+            SpareMag(GunKind.Rifle, 30, t, new Vector3(1.48f, 0.971f, 0.70f), Quaternion.Euler(90f, 4f, 0f));
+            SpareMag(GunKind.Rifle, 30, t, new Vector3(1.56f, 0.971f, 0.70f), Quaternion.Euler(90f, -3f, 0f));
+            SpareMag(GunKind.Rifle, 30, t, new Vector3(1.64f, 0.971f, 0.70f), Quaternion.Euler(90f, 5f, 0f));
+            SpareMag(GunKind.Rifle, 30, t, new Vector3(1.72f, 0.971f, 0.70f), Quaternion.Euler(90f, -4f, 0f));
 
-            // ---------------- shell tray ----------------
-            BoxPrim(t, "ShellTray", new Vector3(-0.95f, 0.957f, 0.60f), new Vector3(0.32f, 0.014f, 0.21f), MatLib.RangeYellow, Layers.Prop);
+            // ---------------- shell tray (front left corner) ----------------
+            BoxPrim(t, "ShellTray", new Vector3(-1.45f, 0.957f, 0.60f), new Vector3(0.32f, 0.014f, 0.21f), MatLib.RangeYellow, Layers.Prop);
             for (int row = 0; row < 4; row++)
             {
                 for (int col = 0; col < 7; col++)
                 {
-                    Vector3 sp = new Vector3(-1.075f + col * 0.042f, 0.976f, 0.53f + row * 0.045f);
+                    Vector3 sp = new Vector3(-1.575f + col * 0.042f, 0.976f, 0.53f + row * 0.045f);
                     ShellItem shell = GunModels.MakeShell(t, sp, Quaternion.Euler(0f, 90f, 0f));
                     shell.SetPhysics(true);
                     PartFactory.SetLayer(shell.gameObject, Layers.Item);
@@ -152,8 +159,8 @@ namespace GunRange
 
             // ---------------- reset pad ----------------
             Material resetMat = MatLib.Emissive("ResetBlue", new Color(0.12f, 0.50f, 1.0f), 1.35f);
-            BoxPrim(t, "ResetBase", new Vector3(0.20f, 0.966f, 0.54f), new Vector3(0.13f, 0.032f, 0.13f), MatLib.BenchFrame, Layers.Prop);
-            GameObject btn = BoxPrim(t, "ResetButton", new Vector3(0.20f, 0.986f, 0.54f), new Vector3(0.095f, 0.014f, 0.095f), resetMat, Layers.Prop, false);
+            BoxPrim(t, "ResetBase", new Vector3(-0.80f, 0.966f, 0.56f), new Vector3(0.13f, 0.032f, 0.13f), MatLib.BenchFrame, Layers.Prop);
+            GameObject btn = BoxPrim(t, "ResetButton", new Vector3(-0.80f, 0.986f, 0.56f), new Vector3(0.095f, 0.014f, 0.095f), resetMat, Layers.Prop, false);
             RangeButton rb = btn.AddComponent<RangeButton>();
             rb.SetMaterial(resetMat);
             ResetPad = rb;
@@ -164,12 +171,12 @@ namespace GunRange
             rp.priority = 0.9f;
             rp.handMask = 3;
             rp.rangeButton = rb;
-            GunModels.MakeText(t, "ResetLabel", new Vector3(0.20f, 0.9535f, 0.635f), new Vector3(90f, 0f, 0f), 60, 0.0022f, new Color(0.55f, 0.82f, 1f));
+            GunModels.MakeText(t, "ResetLabel", new Vector3(-0.80f, 0.9535f, 0.655f), new Vector3(90f, 0f, 0f), 60, 0.0022f, new Color(0.55f, 0.82f, 1f));
 
             // ---------------- car key fob on the bench ----------------
-            CarKeyItem key = CarModels.BuildKeyFob(t, new Vector3(0.50f, 0.975f, 0.85f), Quaternion.Euler(0f, -18f, 0f));
+            CarKeyItem key = CarModels.BuildKeyFob(t, new Vector3(-0.58f, 0.975f, 0.56f), Quaternion.Euler(0f, -18f, 0f));
             key.SetPhysics(true);
-            GunModels.MakeText(t, "CarKeyLabel", new Vector3(0.50f, 0.9535f, 0.915f), new Vector3(90f, 0f, 0f), 60, 0.0020f, new Color(1f, 0.72f, 0.62f)).text = "CAR KEY";
+            GunModels.MakeText(t, "CarKeyLabel", new Vector3(-0.58f, 0.9535f, 0.625f), new Vector3(90f, 0f, 0f), 60, 0.0020f, new Color(1f, 0.72f, 0.62f)).text = "CAR KEY";
 
             // ---------------- the sports car in the open bay on the left ----------------
             CarModels.Build(t, new Vector3(-6.7f, 0.03f, 3.3f), Quaternion.Euler(0f, 8f, 0f));
@@ -205,7 +212,7 @@ namespace GunRange
             RangeHud hud = hudRoot.AddComponent<RangeHud>();
             hud.stats = GunModels.MakeText(hudRoot.transform, "Stats", new Vector3(0f, 0.085f, -0.03f), Vector3.zero, 64, 0.0042f, new Color(1f, 0.86f, 0.45f));
             hud.info = GunModels.MakeText(hudRoot.transform, "Controls", new Vector3(0f, -0.105f, -0.03f), Vector3.zero, 56, 0.0021f, new Color(0.82f, 0.90f, 1f));
-            hud.info.text = "Left stick: walk   Right stick L/R: snap turn   GRIP: grab gun, mag, pump, car key   TRIGGER: fire\nWith the CAR KEY: left trigger = gas, right trigger / right stick = steer   B/Y: drop\nA/X: mag out, slide or bolt release, selector   Blue pad: reset targets, score, holes, car";
+            hud.info.text = "L stick: walk   R stick: turn   L menu: smooth / snap turn   TRIGGER: fire   A/X: mag out, slide\nGRIP near a gun: pick it up and hold it   GRIP again or B/Y: drop it\nCAR KEY: L trigger gas, R trigger / R stick steer   Blue pad: reset targets, score, holes, car";
 
             // ---------------- reflection probe (gives the metal its shine) ----------------
             GameObject pgo = new GameObject("ReflectionProbe");
@@ -231,6 +238,16 @@ namespace GunRange
             probe.RenderProbe();
 
             return rb;
+        }
+
+        /// <summary>Lets a gun rest on the bench as a free physics body (it is kinematic while it is held).</summary>
+        static void PutGunOnBench(GunController gun)
+        {
+            if (gun.body != null)
+            {
+                gun.body.isKinematic = false;
+                gun.body.WakeUp();
+            }
         }
 
         static void SpareMag(GunKind kind, int capacity, Transform parent, Vector3 pos, Quaternion rot)
