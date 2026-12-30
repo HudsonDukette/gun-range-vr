@@ -83,6 +83,7 @@ namespace GunRange.EditorTools
                 log += "Active build target is not Android. Add Android Build Support (SDK/NDK/OpenJDK) in Unity Hub, reopen the project, then run this again.";
                 return false;
             }
+            EditorUserBuildSettings.selectedBuildTargetGroup = BuildTargetGroup.Android;
             Directory.CreateDirectory("Builds");
             BuildPlayerOptions opts = new BuildPlayerOptions
             {
