@@ -8,7 +8,7 @@ namespace GunRange
     public static class Sfx
     {
         const int SR = 22050;
-        public static AudioClip ShotPistol, ShotRifle, ShotShotgun, DryFire, SlideRack, BoltRack, MagOut, MagIn, ShellInsert, ShellDrop, CasingTink, Ding, Thock, PopperFall, Beep, Click, PumpBack, HullDrop, SelectorClick, HitScore;
+        public static AudioClip ShotPistol, ShotRifle, ShotShotgun, ShotHeavyPistol, ShotRevolver, ShotSmg, ShotSniper, ShotMG, DryFire, SlideRack, BoltRack, MagOut, MagIn, ShellInsert, ShellDrop, CasingTink, Ding, Thock, PopperFall, Beep, Click, PumpBack, HullDrop, SelectorClick, HitScore;
 
         static AudioSource[] pool;
         static int next;
@@ -22,6 +22,11 @@ namespace GunRange
             ShotPistol = NoiseBurst("ShotPistol", 0.34f, 0.050f, 165f, 0.80f, 1.15f, 0.55f, 101);
             ShotRifle = NoiseBurst("ShotRifle", 0.30f, 0.036f, 115f, 0.65f, 0.95f, 0.82f, 202);
             ShotShotgun = NoiseBurst("ShotShotgun", 0.60f, 0.115f, 78f, 1.0f, 1.05f, 0.34f, 303);
+            ShotHeavyPistol = NoiseBurst("ShotHeavyPistol", 0.40f, 0.060f, 130f, 0.95f, 1.0f, 0.62f, 606);
+            ShotRevolver = NoiseBurst("ShotRevolver", 0.50f, 0.085f, 95f, 1.0f, 1.05f, 0.55f, 505);
+            ShotSmg = NoiseBurst("ShotSmg", 0.22f, 0.028f, 200f, 0.60f, 0.85f, 0.90f, 707);
+            ShotSniper = NoiseBurst("ShotSniper", 0.85f, 0.160f, 70f, 1.0f, 1.10f, 0.75f, 808);
+            ShotMG = NoiseBurst("ShotMG", 0.42f, 0.055f, 85f, 1.0f, 0.95f, 0.60f, 909);
             DryFire = Clicks("DryFire", 0.05f, 2600f, 0.006f, 0.8f, 404);
             MagOut = Mix("MagOut", 0.13f, Clicks("a", 0.09f, 1500f, 0.008f, 0.55f, 11), Clicks("b", 0.09f, 900f, 0.03f, 0.8f, 12));
             MagIn = Mix("MagIn", 0.16f, Clicks("a", 0.16f, 700f, 0.022f, 0.95f, 13), Clicks("b", 0.16f, 2400f, 0.005f, 0.6f, 14));
