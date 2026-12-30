@@ -7,7 +7,7 @@ namespace GunRange
     /// One complete firearm: grip / trigger / fire modes / slide cycle / pump / charging handle /
     /// magazine / shell loading / ejection / recoil / hitscan. Mesh and parts are built by GunModels.
     /// </summary>
-    public class GunController : MonoBehaviour
+    public partial class GunController : MonoBehaviour
     {
         public static readonly List<GunController> All = new List<GunController>();
 
@@ -46,11 +46,18 @@ namespace GunRange
         GrabPoint actionPoint;
 
         [HideInInspector] public bool chambered;
+        // Rack position: when the gun is released near it, the gun snaps back onto its rack.
+        [HideInInspector] public bool hasHome;
+        [HideInInspector] public Vector3 homePos;
+        [HideInInspector] public Quaternion homeRot = Quaternion.identity;
         [HideInInspector] public int tubeRounds;
         [HideInInspector] public bool slideLocked;     // pistol slide / rifle bolt locked to the rear
         [HideInInspector] public bool needsPump;       // shotgun needs a pump cycle
+        [HideInInspector] public bool needsBolt;       // bolt-action rifle must be cycled by hand
         bool pumpedBack;
         [HideInInspector] public FireMode fireMode;
+        int burstLeft;
+        int cylinderRounds;
         bool triggerArmed = true;
         float lastShotTime = -10f;
         int dryClickCount;
@@ -75,7 +82,14 @@ namespace GunRange
         void Awake()
         {
             if (spec == null) spec = new GunSpec();
-            fireMode = spec.fireMode;
+            if (spec.modes == null || spec.modes.Length == 0)
+            {
+                if (spec.kind == GunKind.Rifle)
+                    spec.modes = spec.fireMode == FireMode.Auto ? new[] { FireMode.Auto, FireMode.Semi } : new[] { FireMode.Semi, FireMode.Auto };
+                else
+                    spec.modes = new[] { spec.fireMode };
+            }
+            fireMode = spec.modes[0];
             if (triggerPart != null) triggerPart.Init();
             if (slide != null) slide.Init();
             if (pump != null) pump.Init();
@@ -86,14 +100,28 @@ namespace GunRange
             if (body != null)
             {
                 body.isKinematic = true;
-                body.mass = spec.kind == GunKind.Pistol ? 1.0f : (spec.kind == GunKind.Shotgun ? 3.4f : 3.2f);
+                body.mass = spec.mass > 0f ? spec.mass : (spec.kind == GunKind.Pistol ? 1.0f : (spec.kind == GunKind.Shotgun ? 3.4f : 3.2f));
                 body.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
             }
             hammerT = 1f;
             if (hammer != null) hammer.SetT(hammerT);
-            if (selector != null) selector.SetT(fireMode == FireMode.Auto ? 1f : 0f);
+            if (selector != null) selector.SetT(ModeT());
             if (magazine != null && magazine.seatedIn == null) InsertMagazine(magazine, true);
+            if (spec.revolver)
+            {
+                cylinderRounds = Mathf.Max(0, spec.magazineCapacity);
+                chambered = cylinderRounds > 0;
+                slideLocked = cylinderRounds <= 0;
+            }
             displayDirty = true;
+        }
+
+        float ModeT()
+        {
+            if (spec == null || spec.modes == null || spec.modes.Length < 2) return 0f;
+            int idx = 0;
+            for (int i = 0; i < spec.modes.Length; i++) if (spec.modes[i] == fireMode) idx = i;
+            return idx / (float)(spec.modes.Length - 1);
         }
 
         void OnEnable() { if (!All.Contains(this)) All.Add(this); }
@@ -124,15 +152,15 @@ namespace GunRange
                 case GrabKind.ChargingHandle:
                     return chargingHandle != null && heldBy != null && actionHand == null && hand != heldBy;
                 case GrabKind.Slide:
-                    return slide != null && slideGrab != null && gp == slideGrab && heldBy != null && actionHand == null && hand != heldBy && !slideLocked && cycleTime < 0f;
+                    return slide != null && slideGrab != null && gp == slideGrab && heldBy != null && actionHand == null && hand != heldBy && (needsBolt || !slideLocked) && cycleTime < 0f;
                 case GrabKind.Magazine:
                     return gp.magItem != null;
                 case GrabKind.ButtonMagRelease:
-                    return spec.kind != GunKind.Shotgun && magazine != null;
+                    return !spec.revolver && spec.kind != GunKind.Shotgun && magazine != null;
                 case GrabKind.ButtonActionRelease:
-                    return slideLocked;
+                    return slideLocked && !spec.revolver;
                 case GrabKind.ButtonSelector:
-                    return spec.kind == GunKind.Rifle;
+                    return spec.kind == GunKind.Rifle && spec.modes != null && spec.modes.Length > 1;
             }
             return false;
         }
@@ -189,6 +217,20 @@ namespace GunRange
                 case GrabKind.Grip:
                     if (heldBy == hand) heldBy = null;
                     recoilPos = recoilVel = recoilRot = recoilRotVel = Vector3.zero;
+                    if (hasHome && (transform.position - homePos).sqrMagnitude < 0.45f * 0.45f)
+                    {
+                        // Released at its rack: put the gun back on its pegs.
+                        if (body != null)
+                        {
+                            body.isKinematic = true;
+                            body.velocity = Vector3.zero;
+                            body.angularVelocity = Vector3.zero;
+                            body.position = homePos;
+                            body.rotation = homeRot;
+                        }
+                        transform.SetPositionAndRotation(homePos, homeRot);
+                        break;
+                    }
                     if (body != null)
                     {
                         body.isKinematic = false;
@@ -241,6 +283,18 @@ namespace GunRange
                 Sfx.PlayVar(Sfx.Click, transform.position, 0.5f, 1f, 0.05f);
                 return;
             }
+            if (spec.revolver)
+            {
+                ReloadRevolver();
+                hand.Haptic(0.3f, 0.05f);
+                return;
+            }
+            if (needsBolt)
+            {
+                CompleteSlideRack();
+                hand.Haptic(0.35f, 0.06f);
+                return;
+            }
             if (slideLocked)
             {
                 ActionRelease();
@@ -249,7 +303,7 @@ namespace GunRange
             {
                 DetachMagazine(true);
             }
-            else if (spec.kind == GunKind.Rifle)
+            else if (spec.kind == GunKind.Rifle && spec.modes != null && spec.modes.Length > 1)
             {
                 ToggleSelector();
             }
@@ -260,12 +314,24 @@ namespace GunRange
             hand.Haptic(0.3f, 0.05f);
         }
 
+        void ReloadRevolver()
+        {
+            if (!spec.revolver) return;
+            cylinderRounds = Mathf.Max(0, spec.magazineCapacity);
+            chambered = cylinderRounds > 0;
+            slideLocked = cylinderRounds <= 0;
+            triggerArmed = true;
+            Sfx.PlayVar(Sfx.MagIn, transform.position, 0.85f, 1.05f, 0.05f);
+            displayDirty = true;
+        }
+
         // ------------------------------------------------------------------ magazines & shells
 
         public bool CanAcceptMagazine(GunMagazine mag)
         {
-            return (spec.kind == GunKind.Pistol || spec.kind == GunKind.Rifle)
-                   && magazine == null && mag != null && mag.kind == spec.kind && magWell != null;
+            if (spec.revolver || spec.kind == GunKind.Shotgun || magazine != null || mag == null || mag.kind != spec.kind || magWell == null) return false;
+            if (mag.magId.Length > 0 && spec.magId.Length > 0 && mag.magId != spec.magId) return false;
+            return true;
         }
 
         public void InsertMagazine(GunMagazine mag, bool silent = false)
@@ -328,16 +394,20 @@ namespace GunRange
 
         public void ToggleSelector()
         {
-            if (spec.kind != GunKind.Rifle) return;
-            fireMode = fireMode == FireMode.Auto ? FireMode.Semi : FireMode.Auto;
+            if (spec.kind != GunKind.Rifle || spec.modes == null || spec.modes.Length < 2) return;
+            int idx = 0;
+            for (int i = 0; i < spec.modes.Length; i++) if (spec.modes[i] == fireMode) idx = i;
+            fireMode = spec.modes[(idx + 1) % spec.modes.Length];
+            burstLeft = 0;
             triggerArmed = true;
-            if (selector != null) selector.SetT(fireMode == FireMode.Auto ? 1f : 0f);
+            if (selector != null) selector.SetT(ModeT());
             Sfx.PlayVar(Sfx.SelectorClick, transform.position, 0.8f, 1f, 0.05f);
             displayDirty = true;
         }
 
         void ActionRelease()
         {
+            if (spec.revolver) { ReloadRevolver(); return; }
             if (!slideLocked) return;
             slideLocked = false;
             cycleTime = -1f;
@@ -356,404 +426,5 @@ namespace GunRange
         // ------------------------------------------------------------------ main tick
 
         /// <summary>Called by GameBootstrap every frame, after hands have moved.</summary>
-        public void Tick(float dt)
-        {
-            FollowHeldHand(dt);
-            TickTrigger(dt);
-            TickParts(dt);
-            if (displayDirty) UpdateDisplay();
-        }
-
-        void FollowHeldHand(float dt)
-        {
-            if (heldBy == null || heldBy.held == null || heldBy.held.gun != this || heldBy.held.kind != GrabKind.Grip)
-            {
-                // not held: let recoil springs settle
-                RecoilSpring(dt);
-                return;
-            }
-            GrabPoint gp = heldBy.held;
-            gp.GetHandPose(heldBy.handIndex, out Vector3 handLocalPos, out Quaternion handLocalRot);
-            Quaternion gunRot = heldBy.Rotation * Quaternion.Inverse(handLocalRot);
-            Vector3 gunPos = heldBy.Position - gunRot * handLocalPos;
-
-            RecoilSpring(dt);
-            Quaternion recRot = Quaternion.Euler(recoilRot.x, recoilRot.y, recoilRot.z);
-            transform.rotation = gunRot * recRot;
-            transform.position = gunPos + transform.rotation * recoilPos;
-        }
-
-        void RecoilSpring(float dt)
-        {
-            if (dt <= 0f) return;
-            recoilVel += (-recoilPos * 240f - recoilVel * 21f) * dt;
-            recoilPos += recoilVel * dt;
-            recoilRotVel += (-recoilRot * 210f - recoilRotVel * 19f) * dt;
-            recoilRot += recoilRotVel * dt;
-            if (recoilPos.sqrMagnitude < 1e-10f && recoilVel.sqrMagnitude < 1e-8f) recoilPos = recoilVel = Vector3.zero;
-        }
-
-        void AddRecoil()
-        {
-            recoilVel += new Vector3(Random.Range(-0.15f, 0.15f), 0.25f, -1f) * spec.recoilPos * 24f;
-            recoilRotVel += new Vector3(-spec.recoilRot, Random.Range(-spec.recoilYaw, spec.recoilYaw), Random.Range(-spec.recoilRoll, spec.recoilRoll)) * 19f;
-            if (heldBy != null) heldBy.Haptic(spec.haptic, 0.07f);
-        }
-
-        // ------------------------------------------------------------------ trigger & firing
-
-        void TickTrigger(float dt)
-        {
-            VRHand hb = heldBy;
-            float trig = hb != null ? hb.triggerValue : 0f;
-            float tp = Mathf.Clamp01((trig - 0.12f) / 0.78f);
-            if (triggerPart != null) triggerPart.SetT(tp);
-
-            bool pulled = trig >= 0.55f;
-            if (trig <= 0.22f) triggerArmed = true;
-            if (hb == null) return;
-
-            switch (spec.kind)
-            {
-                case GunKind.Shotgun:
-                    if (pulled && triggerArmed)
-                    {
-                        triggerArmed = false;
-                        if (chambered && !needsPump) FireShotgun();
-                        else DryFire();
-                    }
-                    break;
-
-                case GunKind.Pistol:
-                    if (pulled && triggerArmed && cycleTime < 0f && (Time.time - lastShotTime) >= spec.FireInterval)
-                    {
-                        triggerArmed = false;
-                        if (chambered && !slideLocked) FirePistol();
-                        else DryFire();
-                    }
-                    break;
-
-                case GunKind.Rifle:
-                    if (pulled && cycleTime < 0f && (Time.time - lastShotTime) >= spec.FireInterval && (fireMode == FireMode.Auto || triggerArmed))
-                    {
-                        if (chambered && !slideLocked)
-                        {
-                            if (fireMode != FireMode.Auto) triggerArmed = false;
-                            FireRifle();
-                        }
-                        else if (triggerArmed)
-                        {
-                            // one dry click per trigger pull, also in auto
-                            triggerArmed = false;
-                            DryFire();
-                        }
-                    }
-                    break;
-            }
-        }
-
-        void DryFire()
-        {
-            dryClickCount++;
-            Sfx.PlayVar(Sfx.DryFire, transform.position, 0.75f, 1f, 0.06f);
-        }
-
-        void PlayShot()
-        {
-            Sfx.PlayVar(spec.shotClip, muzzle.position, 1.0f, 1f, 0.04f);
-            Fx.MuzzleFlash(muzzle.position, muzzle.rotation, spec.muzzleSize, spec.bigFlash);
-            AddRecoil();
-        }
-
-        void FirePistol()
-        {
-            chambered = false;
-            hammerT = 0f;
-            if (hammer != null) hammer.SetT(0f);
-            FireBullets();
-            EjectCasing(true);
-            lastShotTime = Time.time;
-            StartCycle(0.085f);
-            PlayShot();
-        }
-
-        void FireRifle()
-        {
-            chambered = false;
-            FireBullets();
-            EjectCasing(true);
-            lastShotTime = Time.time;
-            StartCycle(0.065f);
-            PlayShot();
-        }
-
-        void FireShotgun()
-        {
-            chambered = false;
-            needsPump = true;
-            pumpedBack = false;
-            FireBullets();
-            lastShotTime = Time.time;
-            PlayShot();
-        }
-
-        void StartCycle(float duration)
-        {
-            cycleTime = 0f;
-            cycleDuration = duration;
-            slideLocked = false;
-        }
-
-        void FinishCycle()
-        {
-            if (magazine != null && magazine.rounds > 0)
-            {
-                magazine.rounds--;
-                chambered = true;
-                hammerT = 1f;
-            }
-            else
-            {
-                chambered = false;
-                slideLocked = true;
-                hammerT = 0f;
-            }
-            if (hammer != null) hammer.SetT(hammerT);
-            displayDirty = true;
-        }
-
-        void CompleteSlideRack()
-        {
-            // Slide pulled fully back by hand and released.
-            if (chambered)
-            {
-                EjectCasing(true);
-                chambered = false;
-            }
-            if (magazine != null && magazine.rounds > 0)
-            {
-                magazine.rounds--;
-                chambered = true;
-                slideLocked = false;
-                hammerT = 1f;
-            }
-            else
-            {
-                slideLocked = true;
-                hammerT = 0f;
-            }
-            if (hammer != null) hammer.SetT(hammerT);
-            Sfx.PlayVar(Sfx.SlideRack, transform.position, 0.85f, 1f, 0.05f);
-            displayDirty = true;
-        }
-
-        void CompleteCharge()
-        {
-            // Rifle charging handle pulled fully back and released.
-            if (chambered)
-            {
-                EjectCasing(true);
-                chambered = false;
-            }
-            slideLocked = false;
-            if (magazine != null && magazine.rounds > 0)
-            {
-                magazine.rounds--;
-                chambered = true;
-            }
-            Sfx.PlayVar(Sfx.BoltRack, transform.position, 0.9f, 1f, 0.05f);
-            displayDirty = true;
-        }
-
-        void PumpRear()
-        {
-            if (pumpedBack) return;
-            pumpedBack = true;
-            bool eject = false;
-            if (needsPump) { needsPump = false; eject = true; }
-            else if (chambered) { eject = true; }
-            chambered = false;
-            if (eject) EjectCasing(true);
-            Sfx.PlayVar(Sfx.PumpBack, transform.position, 0.9f, 1f, 0.05f);
-            displayDirty = true;
-        }
-
-        void PumpForward()
-        {
-            pumpedBack = false;
-            if (!chambered && tubeRounds > 0)
-            {
-                tubeRounds--;
-                chambered = true;
-                Sfx.PlayVar(Sfx.SlideRack, transform.position, 0.8f, 0.92f, 0.05f);
-            }
-            displayDirty = true;
-        }
-
-        // ------------------------------------------------------------------ moving parts
-
-        void TickParts(float dt)
-        {
-            // Scripted slide / bolt cycle after a shot.
-            if (cycleTime >= 0f)
-            {
-                cycleTime += dt;
-                float u = cycleTime / cycleDuration;
-                if (u >= 1f)
-                {
-                    cycleTime = -1f;
-                    FinishCycle();
-                    if (slide != null) slide.SetT(slideLocked ? 1f : 0f);
-                }
-                else if (slide != null)
-                {
-                    slide.SetT(u < 0.38f ? Mathf.Clamp01(u / 0.38f) : Mathf.Clamp01((1f - u) / 0.62f));
-                }
-            }
-            else if (slide != null)
-            {
-                bool manualSlide = actionHand != null && actionPoint != null && actionPoint.kind == GrabKind.Slide;
-                if (manualSlide)
-                {
-                    slide.SetT(actionPoint.DriveFromHand(actionHand.handIndex, actionHand.Position));
-                }
-                else
-                {
-                    float target = slideLocked ? 1f : 0f;
-                    slide.SetT(Mathf.MoveTowards(slide.t, target, dt * (spec.kind == GunKind.Rifle ? 11f : 10f)));
-                }
-            }
-
-            // Charging handle: driven by hand, springs back when released.
-            if (chargingHandle != null)
-            {
-                bool driven = actionHand != null && actionPoint != null && actionPoint.kind == GrabKind.ChargingHandle;
-                if (driven) chargingHandle.SetT(actionPoint.DriveFromHand(actionHand.handIndex, actionHand.Position));
-                else chargingHandle.SetT(Mathf.MoveTowards(chargingHandle.t, 0f, dt * 9f));
-            }
-
-            // Pump: driven by hand, springs forward when released.
-            if (pump != null)
-            {
-                bool driven = actionHand != null && actionPoint != null && actionPoint.kind == GrabKind.Pump;
-                if (driven) pump.SetT(actionPoint.DriveFromHand(actionHand.handIndex, actionHand.Position));
-                else pump.SetT(Mathf.MoveTowards(pump.t, 0f, dt * 4.4f));
-                if (pump.t >= 0.88f) PumpRear();
-                if (pumpedBack && pump.t <= 0.05f) PumpForward();
-            }
-
-            if (hammer != null) hammer.SetT(Mathf.MoveTowards(hammer.t, hammerT, dt * 16f));
-        }
-
-        // ------------------------------------------------------------------ shooting
-
-        bool IsOwnCollider(Collider c)
-        {
-            Transform t = c.transform;
-            return t == transform || t.IsChildOf(transform);
-        }
-
-
-        void FireBullets()
-        {
-            Vector3 origin = muzzle.position;
-            Vector3 fwd = transform.forward;
-            int pellets = Mathf.Max(1, spec.pellets);
-            bool anyTarget = false;
-            for (int p = 0; p < pellets; p++)
-            {
-                Vector3 dir = spreadDir(fwd, spec.spreadDeg);
-                sorted.Clear();
-                int n = Physics.RaycastNonAlloc(origin, dir, hitBuf, 150f, Layers.RayMask, QueryTriggerInteraction.Ignore);
-                for (int i = 0; i < n; i++) if (!IsOwnCollider(hitBuf[i].collider)) sorted.Add(hitBuf[i]);
-                sorted.Sort((a, b) => a.distance.CompareTo(b.distance));
-                Vector3 end = origin + dir * 80f;
-                if (sorted.Count > 0)
-                {
-                    RaycastHit hit = sorted[0];
-                    end = hit.point;
-                    Target target = hit.collider.GetComponentInParent<Target>();
-                    if (target != null)
-                    {
-                        anyTarget = true;
-                        target.OnShot(hit, dir, spec);
-                    }
-                    else
-                    {
-                        CarController car = hit.collider.GetComponentInParent<CarController>();
-                        if (car != null)
-                        {
-                            car.OnShot(hit, dir, spec);
-                        }
-                        else
-                        {
-                            Fx.BulletHole(hit);
-                            Sfx.PlayVar(Sfx.Thock, hit.point, 0.7f, 1f, 0.08f);
-                        }
-                    }
-                }
-                if (p == 0) Fx.Tracer(origin, end);
-            }
-            RangeState.RegisterShot(anyTarget, pellets > 1);
-        }
-
-        Vector3 spreadDir(Vector3 fwd, float deg)
-        {
-            if (deg <= 0.0001f) return fwd;
-            float a = Random.Range(0f, Mathf.PI * 2f);
-            float r = Mathf.Tan(deg * Mathf.Deg2Rad) * Mathf.Sqrt(Random.value);
-            Vector3 right = Vector3.Cross(Vector3.up, fwd).normalized;
-            if (right.sqrMagnitude < 0.01f) right = Vector3.right;
-            Vector3 up = Vector3.Cross(fwd, right).normalized;
-            return (fwd + right * (Mathf.Cos(a) * r) + up * (Mathf.Sin(a) * r)).normalized;
-        }
-
-        void EjectCasing(bool spent)
-        {
-            if (ejectionPort == null) return;
-            Vector3 pos = ejectionPort.position;
-            Vector3 vel;
-            if (spec.kind == GunKind.Pistol)
-            {
-                vel = transform.TransformDirection(new Vector3(1f, 0.65f, -0.2f)) * Random.Range(2.1f, 2.8f) + Random.insideUnitSphere * 0.25f;
-                Casings.Spawn(pos, Quaternion.LookRotation(transform.right + transform.up * 0.3f), vel, CasingKind.PistolBrass);
-            }
-            else if (spec.kind == GunKind.Rifle)
-            {
-                vel = transform.TransformDirection(new Vector3(1f, 0.35f, 0.45f)) * Random.Range(3.2f, 4.0f) + Random.insideUnitSphere * 0.4f;
-                Casings.Spawn(pos, Quaternion.LookRotation(transform.right + transform.forward * 0.4f), vel, CasingKind.RifleBrass);
-            }
-            else
-            {
-                vel = transform.TransformDirection(new Vector3(0.9f, 0.55f, -0.25f)) * Random.Range(1.8f, 2.4f) + Random.insideUnitSphere * 0.25f;
-                Casings.Spawn(pos, Quaternion.LookRotation(transform.right + transform.up * 0.3f), vel, spent ? CasingKind.SpentHull : CasingKind.LiveHull);
-            }
-        }
-
-        // ------------------------------------------------------------------ display
-
-        string BuildDisplay()
-        {
-            switch (spec.kind)
-            {
-                case GunKind.Pistol:
-                    return spec.displayName + "\n" + (chambered ? "1" : "0") + "+" + (magazine != null ? magazine.rounds : 0) + (magazine == null ? "  NO MAG" : "") + (slideLocked ? "  SLIDE LOCK" : "") + "\nSEMI";
-                case GunKind.Rifle:
-                    return spec.displayName + "\n" + (chambered ? "1" : "0") + "+" + (magazine != null ? magazine.rounds : 0) + (magazine == null ? "  NO MAG" : "") + (slideLocked ? "  BOLT LOCK" : "") + "\n" + (fireMode == FireMode.Auto ? "AUTO" : "SEMI");
-                default:
-                    return spec.displayName + "\n" + (chambered ? "1" : "0") + "+" + tubeRounds + (needsPump ? "  PUMP" : "") + "\nPUMP";
-            }
-        }
-
-        public void UpdateDisplay()
-        {
-            displayDirty = false;
-            string s = BuildDisplay();
-            if (displayText != null && s != lastDisplay)
-            {
-                displayText.text = s;
-                lastDisplay = s;
-            }
-        }
     }
 }
