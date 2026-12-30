@@ -1,10 +1,11 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 
 namespace GunRange
 {
     /// <summary>Builds the indoor shooting range: room, bench, guns, ammo, targets, lights, probe, HUD.</summary>
-    public static class RangeBuilder
+    public static partial class RangeBuilder
     {
         public static RangeButton ResetPad;
         public static ReflectionProbe Probe;
@@ -114,26 +115,12 @@ namespace GunRange
             AddLight(t, "CarSpot", LightType.Spot, new Vector3(-6.7f, 3.15f, 1.6f), new Vector3(70f, 0f, 0f), new Color(1f, 0.96f, 0.90f), 2.8f, 16f, 100f, false);
             AddLight(t, "CarFill", LightType.Point, new Vector3(-9.2f, 2.5f, 6.5f), Vector3.zero, new Color(0.82f, 0.90f, 1.0f), 0.9f, 12f, 0f, false);
 
-            // ---------------- guns lying on the bench at start ----------------
-            // All three lie on their right sides with the top (sights) toward the player and the muzzle to the right.
-            // Local axes under 'lying': gun +Z (muzzle) -> world +X, gun +Y (top) -> world -Z, gun +X (right side) -> world -Y.
-            Quaternion lying = Quaternion.AngleAxis(180f, Vector3.right) * Quaternion.Euler(0f, 90f, 0f) * Quaternion.Euler(0f, 0f, 90f);
-
-            // Shotgun on the left, pistol in the middle, rifle on the right. Free bodies so they rest on the bench top.
-            GunController shotgun = GunModels.BuildShotgun();
-            shotgun.transform.SetParent(world, true);
-            shotgun.transform.SetPositionAndRotation(new Vector3(-1.15f, 0.976f, 0.97f), lying);
-            PutGunOnBench(shotgun);
-
-            GunController pistol = GunModels.BuildPistol();
-            pistol.transform.SetParent(world, true);
-            pistol.transform.SetPositionAndRotation(new Vector3(-0.15f, 0.9775f, 0.90f), lying);
-            PutGunOnBench(pistol);
-
-            GunController rifle = GunModels.BuildRifle();
-            rifle.transform.SetParent(world, true);
-            rifle.transform.SetPositionAndRotation(new Vector3(0.75f, 0.983f, 0.64f), lying);
-            PutGunOnBench(rifle);
+            // ---------------- armory: sectioned gun racks on the back wall, behind the bench ----------------
+            // Every gun starts on its rack (upright, muzzle up, side to the room). Turn around to see them.
+            AddLight(t, "RackSpotL", LightType.Spot, new Vector3(-4.0f, 3.12f, -0.90f), new Vector3(58f, 180f, 0f), new Color(1f, 0.94f, 0.86f), 2.5f, 9f, 104f, false);
+            AddLight(t, "RackSpotC", LightType.Spot, new Vector3(-0.6f, 3.12f, -0.90f), new Vector3(58f, 180f, 0f), new Color(1f, 0.94f, 0.86f), 2.5f, 9f, 104f, false);
+            AddLight(t, "RackSpotR", LightType.Spot, new Vector3(2.8f, 3.12f, -0.90f), new Vector3(58f, 180f, 0f), new Color(1f, 0.94f, 0.86f), 2.5f, 9f, 104f, false);
+            BuildArmory(t);
 
             // ---------------- spare magazines (front left and the right strip, clear of the guns) ----------------
             SpareMag(GunKind.Pistol, 15, t, new Vector3(-1.22f, 0.971f, 0.54f), Quaternion.Euler(90f, 18f, 0f));
@@ -212,7 +199,7 @@ namespace GunRange
             RangeHud hud = hudRoot.AddComponent<RangeHud>();
             hud.stats = GunModels.MakeText(hudRoot.transform, "Stats", new Vector3(0f, 0.085f, -0.03f), Vector3.zero, 64, 0.0042f, new Color(1f, 0.86f, 0.45f));
             hud.info = GunModels.MakeText(hudRoot.transform, "Controls", new Vector3(0f, -0.105f, -0.03f), Vector3.zero, 56, 0.0021f, new Color(0.82f, 0.90f, 1f));
-            hud.info.text = "L stick: walk   R stick: turn   L menu: smooth / snap turn   TRIGGER: fire   A/X: mag out, slide\nGRIP near a gun: pick it up and hold it   GRIP again or B/Y: drop it\nCAR KEY: L trigger gas, R trigger / R stick steer   Blue pad: reset targets, score, holes, car";
+            hud.info.text = "L stick: walk   R stick: turn   L menu: smooth / snap turn   TRIGGER: fire   A/X: mag out, slide, revolver reload, bolt\nGRIP a gun on the armory racks (behind you): pick it up   GRIP again near its rack: hang it back\nCAR KEY: L trigger gas, R trigger / R stick steer   Blue pad: reset targets, score, holes, car";
 
             // ---------------- reflection probe (gives the metal its shine) ----------------
             GameObject pgo = new GameObject("ReflectionProbe");
@@ -240,27 +227,7 @@ namespace GunRange
             return rb;
         }
 
-        /// <summary>Lets a gun rest on the bench as a free physics body (it is kinematic while it is held).</summary>
-        static void PutGunOnBench(GunController gun)
-        {
-            if (gun.body != null)
-            {
-                gun.body.isKinematic = false;
-                gun.body.WakeUp();
-            }
-        }
+        // ------------------------------------------------------------------ armory racks
 
-        static void SpareMag(GunKind kind, int capacity, Transform parent, Vector3 pos, Quaternion rot)
-        {
-            GunMagazine mag = GunModels.MakeMagazine(kind, capacity, parent, pos, rot, kind == GunKind.Pistol ? "SpareMag_Pistol" : "SpareMag_Rifle");
-            mag.SetPhysics(true);
-            PartFactory.SetLayer(mag.gameObject, Layers.Item);
-        }
-
-        /// <summary>Renders the reflection probe again (used after the first frames once everything has settled).</summary>
-        public static void ReRenderProbe()
-        {
-            if (Probe != null) Probe.RenderProbe();
-        }
     }
 }
