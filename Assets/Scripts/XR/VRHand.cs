@@ -459,6 +459,18 @@ namespace GunRange
             Vector3 p = Position;
             // Use a point a little toward the fingers: that is where objects are actually picked up.
             Vector3 reach = p + Rotation * new Vector3(0f, 0.045f, 0f);
+
+            // A gun that the hand touches (anywhere on the gun) is picked up by its shooting grip.
+            GunController touched = FindTouchedGun(p, reach);
+            if (touched != null)
+            {
+                if (TryBeginHold(touched.grip))
+                {
+                    Haptic(0.2f, 0.04f);
+                    return;
+                }
+            }
+
             candidates.Clear();
             candidateScores.Clear();
             for (int i = 0; i < GrabPoint.All.Count; i++)
@@ -489,6 +501,30 @@ namespace GunRange
             {
                 if (TryBeginHold(candidates[i])) break;
             }
+        }
+
+        /// <summary>The gun whose body touches the hand (palm or finger point) most closely; null if none.</summary>
+        GunController FindTouchedGun(Vector3 p, Vector3 reach)
+        {
+            GunController best = null;
+            float bestD = 0.075f;
+            for (int i = 0; i < GunController.All.Count; i++)
+            {
+                GunController g = GunController.All[i];
+                if (g == null || g.grip == null || g.heldBy != null || g.grip.Engaged) continue;
+                if (!g.gameObject.activeInHierarchy) continue;
+                Collider[] cols = g.GetComponentsInChildren<Collider>();
+                for (int c = 0; c < cols.Length; c++)
+                {
+                    Collider col = cols[c];
+                    if (col == null || !col.enabled) continue;
+                    float d = (col.ClosestPoint(p) - p).magnitude;
+                    float d2 = (col.ClosestPoint(reach) - reach).magnitude;
+                    if (d2 < d) d = d2;
+                    if (d < bestD) { bestD = d; best = g; }
+                }
+            }
+            return best;
         }
 
         bool TryBeginHold(GrabPoint gp)
