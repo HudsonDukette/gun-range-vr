@@ -222,7 +222,7 @@ namespace GunRange
             probe.importance = 1;
             probe.cullingMask = ~(1 << Layers.Hand);
             Probe = probe;
-            probe.RenderProbe();
+            // Rendered after the first frames (GameBootstrap.Update -> ReRenderProbe), not during Awake.
 
             return rb;
         }

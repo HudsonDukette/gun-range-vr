@@ -31,6 +31,7 @@ namespace GunRange
         static readonly List<StreamWriter> writers = new List<StreamWriter>();
         static readonly List<FileStream> streams = new List<FileStream>();
         static readonly List<string> sinkStatus = new List<string>();
+        static readonly List<string> pending = new List<string>();
         static AndroidJavaObject downloadStream;
         static AndroidJavaObject downloadsContext;
         static int bytesThisLaunch;
@@ -48,14 +49,13 @@ namespace GunRange
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void OnSubsystemRegistration()
         {
-            EnsureInit();
+            // Engine is not fully ready yet: only buffer this line in memory, no file or JNI work here.
             WriteLine("[BootLog] SubsystemRegistration (runtime start)");
         }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterAssembliesLoaded)]
         static void OnAfterAssemblies()
         {
-            EnsureInit();
             WriteLine("[BootLog] AfterAssembliesLoaded");
         }
 
@@ -120,6 +120,41 @@ namespace GunRange
                 }
                 catch (Exception) { }
                 if (sinkStatus.Count == 0) WriteLine("[BootLog] no log sink was opened");
+                FlushPending();
+            }
+        }
+
+        static void FlushPending()
+        {
+            lock (gate)
+            {
+                for (int i = 0; i < pending.Count; i++)
+                {
+                    string p = pending[i];
+                    byte[] pb = Encoding.UTF8.GetBytes(p);
+                    for (int w = 0; w < writers.Count; w++)
+                    {
+                        try
+                        {
+                            writers[w].Write(p);
+                            writers[w].Flush();
+                            if (streams[w] != null) streams[w].Flush();
+                        }
+                        catch (Exception) { }
+                    }
+#if UNITY_ANDROID && !UNITY_EDITOR
+                    if (downloadStream != null)
+                    {
+                        try
+                        {
+                            downloadStream.Call("write", pb);
+                            downloadStream.Call("flush");
+                        }
+                        catch (Exception) { downloadStream = null; }
+                    }
+#endif
+                }
+                pending.Clear();
             }
         }
 
@@ -369,6 +404,11 @@ namespace GunRange
                 try
                 {
                     string stamped = "[" + DateTime.Now.ToString("HH:mm:ss.fff") + "] " + line + "\n";
+                    if (!storageReady)
+                    {
+                        if (pending.Count < 500) pending.Add(stamped);
+                        return;
+                    }
                     byte[] bytes = Encoding.UTF8.GetBytes(stamped);
                     if (sizeStop) return;
                     if (bytesThisLaunch + bytes.Length > MaxBytesPerLaunch)

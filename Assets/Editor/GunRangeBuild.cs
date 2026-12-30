@@ -24,10 +24,16 @@ namespace GunRange.EditorTools
         public const string ApkPath = "Builds/GunRangeVR_Quest3.apk";
         public const string PackageId = "com.hudson.gunrangevr";
 
+        // Minimal safe set: Meta Quest Support + standard Oculus Touch profile (covers Quest 3 controllers).
         static readonly string[] QuestFeatureIds =
         {
             "com.unity.openxr.feature.metaquest",
-            "com.unity.openxr.feature.input.oculustouch",
+            "com.unity.openxr.feature.input.oculustouch"
+        };
+
+        // Optional features kept OFF until the app is stable on the headset.
+        static readonly string[] QuestFeatureIdsOff =
+        {
             "com.unity.openxr.feature.input.metaquestplus",
             "com.unity.openxr.feature.input.handtrackingsubsystem",
             "com.unity.openxr.feature.input.metahandtrackingaim"
@@ -300,6 +306,7 @@ namespace GunRange.EditorTools
                 }
                 int enabledCount = 0;
                 string enabledIds = "";
+                string disabledIds = "";
                 if (settings != null)
                 {
                     MethodInfo getFeatures = null;
@@ -320,10 +327,13 @@ namespace GunRange.EditorTools
                             if (string.IsNullOrEmpty(id)) continue;
                             bool want = false;
                             for (int k = 0; k < QuestFeatureIds.Length; k++) if (QuestFeatureIds[k] == id) { want = true; break; }
-                            if (!want) continue;
+                            bool off = false;
+                            for (int k = 0; k < QuestFeatureIdsOff.Length; k++) if (QuestFeatureIdsOff[k] == id) { off = true; break; }
+                            if (!want && !off) continue;
                             PropertyInfo en = ft.GetProperty("enabled", BindingFlags.Instance | BindingFlags.Public);
                             if (en == null || !en.CanWrite) continue;
-                            en.SetValue(feature, true, null);
+                            en.SetValue(feature, want, null);
+                            if (!want) { disabledIds += id + " "; continue; }
                             enabledCount++;
                             enabledIds += id + " ";
                             UnityEngine.Object fo = feature as UnityEngine.Object;
@@ -331,7 +341,7 @@ namespace GunRange.EditorTools
                         }
                     }
                 }
-                log += "OpenXR features enabled (" + enabledCount + "): " + enabledIds + ". ";
+                log += "OpenXR features enabled (" + enabledCount + "): " + enabledIds + ". disabled: " + disabledIds + ". ";
                 if (enabledCount < QuestFeatureIds.Length)
                     log += "(Expected " + QuestFeatureIds.Length + " Quest features. Enable the missing ones by hand in Project Settings > XR Plug-in Management > OpenXR.) ";
                 AssetDatabase.SaveAssets();
