@@ -11,7 +11,7 @@ namespace GunRange
     public static class MatLib
     {
         // Guns
-        public static Material BluedSteel, DarkSteel, StainlessSteel, Chrome, BlackAnodized, Polymer, GripRubber, Wood, Brass, Copper, HullRed, HullBrass, SightGreen, SightOrange, RedDotGlow, MuzzleSteel;
+        public static Material BluedSteel, DarkSteel, StainlessSteel, Chrome, BlackAnodized, Polymer, GripRubber, Wood, DesertTan, OliveDrab, Brass, Copper, HullRed, HullBrass, SightGreen, SightOrange, RedDotGlow, MuzzleSteel;
         // Range
         public static Material Floor, Wall, WallDark, Ceiling, BenchTop, BenchFrame, TargetSteel, TargetOrange, TargetWhite, Paper, LaneLine, LightPanel, RedButton, GreenButton, BlackMatte, Cardboard, Foam, RangeYellow, GunRackSteel;
         // Shaders / VFX materials
@@ -46,6 +46,8 @@ namespace GunRange
             Polymer = Pbr("Polymer", new Color(0.05f, 0.052f, 0.056f), 0.0f, 0.34f);
             GripRubber = Pbr("GripRubber", new Color(0.035f, 0.035f, 0.038f), 0.0f, 0.22f);
             Wood = Pbr("Wood", new Color(0.52f, 0.30f, 0.14f), 0.0f, 0.55f);
+            DesertTan = Pbr("DesertTan", new Color(0.55f, 0.47f, 0.34f), 0.1f, 0.35f);
+            OliveDrab = Pbr("OliveDrab", new Color(0.24f, 0.27f, 0.18f), 0.1f, 0.36f);
             Wood.mainTexture = wood;
             Wood.SetTextureScale("_MainTex", new Vector2(3.5f, 3.5f));
             Brass = Pbr("Brass", new Color(0.90f, 0.66f, 0.24f), 1.0f, 0.82f);
