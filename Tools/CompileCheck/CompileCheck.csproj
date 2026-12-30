@@ -9,6 +9,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="UnityStubs.cs" />
+    <Compile Include="UnityStubs2.cs" />
     <Compile Include="../../Assets/Scripts/**/*.cs" />
     <Compile Include="../../Assets/Editor/**/*.cs" />
   </ItemGroup>
