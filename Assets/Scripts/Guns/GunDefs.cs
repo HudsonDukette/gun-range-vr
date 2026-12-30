@@ -4,7 +4,8 @@ using UnityEngine;
 namespace GunRange
 {
     public enum GunKind { Pistol = 0, Shotgun = 1, Rifle = 2 }
-    public enum FireMode { Semi = 0, Auto = 1 }
+    public enum FireMode { Semi = 0, Auto = 1, Burst = 2 }
+    public enum GunClass { Pistol = 0, Revolver = 1, Smg = 2, Rifle = 3, Shotgun = 4, Sniper = 5, MachineGun = 6 }
 
     public enum GrabKind
     {
@@ -199,6 +200,7 @@ namespace GunRange
     {
         public static readonly List<GunMagazine> All = new List<GunMagazine>();
         public GunKind kind;
+        public string magId = "";
         public int capacity;
         public int rounds;
         public Rigidbody rb;
@@ -243,6 +245,14 @@ namespace GunRange
     public class GunSpec
     {
         public GunKind kind;
+        public GunClass gunClass = GunClass.Pistol;
+        public string magId = "";
+        public float mass = 0f;              // kg; 0 = class default
+        public bool revolver = false;        // cylinder fed, no slide, reload with A/X
+        public bool boltAction = false;      // manual bolt cycle after every shot
+        public bool pumpAction = true;       // shotgun: pump (true) or semi-auto (false)
+        public FireMode[] modes;             // fire modes in selector order; null = derived from kind
+        public int burstCount = 3;
         public string displayName;
         public string caliber;
         public FireMode fireMode = FireMode.Semi;
