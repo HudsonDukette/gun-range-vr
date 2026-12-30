@@ -125,6 +125,7 @@ namespace GunRange.EditorTools
                 string inLog;
                 EnsureInputSystem();
                 SetupPlayerSettings();
+                EnsureAlwaysIncludedShaders();
                 SetupQuality();
                 SetupScene();
                 EnsureAndroidTarget(out inLog);
@@ -195,6 +196,35 @@ namespace GunRange.EditorTools
             PlayerSettings.defaultInterfaceOrientation = UIOrientation.LandscapeLeft;
             PlayerSettings.gcIncremental = true;
             AssetDatabase.SaveAssets();
+        }
+
+        // Shader.Find("Standard") returned null on the Quest because no material used the built-in
+        // Standard shader, so Unity left it out of the APK. Always include it in every build.
+        static void EnsureAlwaysIncludedShaders()
+        {
+            try
+            {
+                Shader std = Shader.Find("Standard");
+                if (std == null) { Debug.LogWarning("[GunRange] Standard shader not found in the editor."); return; }
+                UnityEngine.Object[] objs = AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/GraphicsSettings.asset");
+                if (objs == null || objs.Length == 0) { Debug.LogWarning("[GunRange] GraphicsSettings.asset not loaded."); return; }
+                SerializedObject so = new SerializedObject(objs[0]);
+                SerializedProperty arr = so.FindProperty("m_AlwaysIncludedShaders");
+                if (arr == null || !arr.isArray) { Debug.LogWarning("[GunRange] m_AlwaysIncludedShaders not found."); return; }
+                for (int i = 0; i < arr.arraySize; i++)
+                {
+                    if (arr.GetArrayElementAtIndex(i).objectReferenceValue == std) return;
+                }
+                arr.InsertArrayElementAtIndex(arr.arraySize);
+                arr.GetArrayElementAtIndex(arr.arraySize - 1).objectReferenceValue = std;
+                so.ApplyModifiedPropertiesWithoutUndo();
+                AssetDatabase.SaveAssets();
+                Debug.Log("[GunRange] Standard shader added to Always Included Shaders.");
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("[GunRange] Could not add the Standard shader to Always Included Shaders: " + e.Message);
+            }
         }
 
         static void SetupQuality()

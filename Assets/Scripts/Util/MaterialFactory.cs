@@ -26,12 +26,24 @@ namespace GunRange
             inited = true;
 
             ShaderStandard = Shader.Find("Standard");
+            if (ShaderStandard == null) ShaderStandard = Shader.Find("Standard (Specular setup)");
             ShaderCoat = Resources.Load<Shader>("Shaders/ClearCoat");
             ShaderAdditive = Resources.Load<Shader>("Shaders/Additive");
             ShaderDecal = Resources.Load<Shader>("Shaders/Decal");
             if (ShaderCoat == null) ShaderCoat = Shader.Find("GunRange/ClearCoat");
             if (ShaderAdditive == null) ShaderAdditive = Shader.Find("GunRange/Additive");
             if (ShaderDecal == null) ShaderDecal = Shader.Find("GunRange/Decal");
+            if (ShaderStandard == null)
+            {
+                Debug.LogError("[GunRange] Shader 'Standard' is not in this build. Using a fallback shader so the game can still start.");
+                ShaderStandard = Shader.Find("Legacy Shaders/Diffuse");
+                if (ShaderStandard == null) ShaderStandard = Shader.Find("Sprites/Default");
+                if (ShaderStandard == null) ShaderStandard = Shader.Find("UI/Default");
+                if (ShaderStandard == null) ShaderStandard = ShaderCoat;
+                if (ShaderStandard == null) ShaderStandard = ShaderAdditive;
+                if (ShaderStandard == null) ShaderStandard = ShaderDecal;
+            }
+            if (ShaderStandard == null) Debug.LogError("[GunRange] No usable shader was found. Materials will be skipped.");
 
             Texture2D wood = MakeWoodTexture();
             Texture2D concrete = MakeConcreteTexture();
@@ -48,8 +60,11 @@ namespace GunRange
             Wood = Pbr("Wood", new Color(0.52f, 0.30f, 0.14f), 0.0f, 0.55f);
             DesertTan = Pbr("DesertTan", new Color(0.55f, 0.47f, 0.34f), 0.1f, 0.35f);
             OliveDrab = Pbr("OliveDrab", new Color(0.24f, 0.27f, 0.18f), 0.1f, 0.36f);
-            Wood.mainTexture = wood;
-            Wood.SetTextureScale("_MainTex", new Vector2(3.5f, 3.5f));
+            if (Wood != null)
+            {
+                Wood.mainTexture = wood;
+                Wood.SetTextureScale("_MainTex", new Vector2(3.5f, 3.5f));
+            }
             Brass = Pbr("Brass", new Color(0.90f, 0.66f, 0.24f), 1.0f, 0.82f);
             Copper = Pbr("Copper", new Color(0.90f, 0.50f, 0.32f), 1.0f, 0.80f);
             HullRed = Pbr("HullRed", new Color(0.58f, 0.05f, 0.04f), 0.0f, 0.50f);
@@ -60,8 +75,11 @@ namespace GunRange
 
             // ---------- Range materials ----------
             Floor = Pbr("Floor", new Color(0.42f, 0.43f, 0.45f), 0.0f, 0.28f);
-            Floor.mainTexture = concrete;
-            Floor.SetTextureScale("_MainTex", new Vector2(10f, 12f));
+            if (Floor != null)
+            {
+                Floor.mainTexture = concrete;
+                Floor.SetTextureScale("_MainTex", new Vector2(10f, 12f));
+            }
             Wall = Pbr("Wall", new Color(0.52f, 0.53f, 0.55f), 0.0f, 0.15f);
             WallDark = Pbr("WallDark", new Color(0.16f, 0.17f, 0.19f), 0.1f, 0.3f);
             Ceiling = Pbr("Ceiling", new Color(0.10f, 0.105f, 0.12f), 0.0f, 0.1f);
@@ -82,47 +100,71 @@ namespace GunRange
             GreenButton = Emissive("GreenButton", new Color(0.15f, 1.0f, 0.35f), 1.6f);
 
             // ---------- VFX / shader materials ----------
-            Coat = new Material(ShaderCoat != null ? ShaderCoat : ShaderStandard);
-            Coat.name = "CoatPass";
-            Coat.SetColor("_Color", new Color(1f, 1f, 1f, 1f));
-            Coat.SetFloat("_CoatStrength", 1.0f);
-            Coat.SetFloat("_FresnelPower", 4.0f);
-            Coat.SetFloat("_Reflectivity", 1.0f);
+            Coat = NewMat(ShaderCoat != null ? ShaderCoat : ShaderStandard, "CoatPass");
+            if (Coat != null)
+            {
+                Coat.SetColor("_Color", new Color(1f, 1f, 1f, 1f));
+                Coat.SetFloat("_CoatStrength", 1.0f);
+                Coat.SetFloat("_FresnelPower", 4.0f);
+                Coat.SetFloat("_Reflectivity", 1.0f);
+            }
 
             Texture2D flashTex = MakeFlashTexture();
-            Flash = ShaderAdditive != null ? new Material(ShaderAdditive) : new Material(ShaderStandard);
-            Flash.name = "MuzzleFlash";
-            Flash.mainTexture = flashTex;
-            Flash.SetColor("_Color", new Color(1.0f, 0.72f, 0.35f, 1f));
-            Flash.SetFloat("_Intensity", 3.0f);
+            Flash = NewMat(ShaderAdditive != null ? ShaderAdditive : ShaderStandard, "MuzzleFlash");
+            if (Flash != null)
+            {
+                Flash.mainTexture = flashTex;
+                Flash.SetColor("_Color", new Color(1.0f, 0.72f, 0.35f, 1f));
+                Flash.SetFloat("_Intensity", 3.0f);
+            }
 
-            Glow = ShaderAdditive != null ? new Material(ShaderAdditive) : new Material(ShaderStandard);
-            Glow.name = "Glow";
-            Glow.mainTexture = MakeGlowTexture();
-            Glow.SetColor("_Color", new Color(1.0f, 0.85f, 0.6f, 1f));
-            Glow.SetFloat("_Intensity", 1.5f);
+            Glow = NewMat(ShaderAdditive != null ? ShaderAdditive : ShaderStandard, "Glow");
+            if (Glow != null)
+            {
+                Glow.mainTexture = MakeGlowTexture();
+                Glow.SetColor("_Color", new Color(1.0f, 0.85f, 0.6f, 1f));
+                Glow.SetFloat("_Intensity", 1.5f);
+            }
 
-            Tracer = ShaderAdditive != null ? new Material(ShaderAdditive) : new Material(ShaderStandard);
-            Tracer.name = "Tracer";
-            Tracer.mainTexture = Texture2D.whiteTexture;
-            Tracer.SetColor("_Color", new Color(1.0f, 0.82f, 0.5f, 1f));
-            Tracer.SetFloat("_Intensity", 2.2f);
+            Tracer = NewMat(ShaderAdditive != null ? ShaderAdditive : ShaderStandard, "Tracer");
+            if (Tracer != null)
+            {
+                Tracer.mainTexture = Texture2D.whiteTexture;
+                Tracer.SetColor("_Color", new Color(1.0f, 0.82f, 0.5f, 1f));
+                Tracer.SetFloat("_Intensity", 2.2f);
+            }
 
-            Hole = ShaderDecal != null ? new Material(ShaderDecal) : new Material(ShaderStandard);
-            Hole.name = "BulletHole";
-            Hole.mainTexture = MakeHoleTexture();
-            Hole.SetColor("_Color", new Color(0.02f, 0.02f, 0.02f, 0.95f));
+            Hole = NewMat(ShaderDecal != null ? ShaderDecal : ShaderStandard, "BulletHole");
+            if (Hole != null)
+            {
+                Hole.mainTexture = MakeHoleTexture();
+                Hole.SetColor("_Color", new Color(0.02f, 0.02f, 0.02f, 0.95f));
+            }
 
-            TargetFace = ShaderDecal != null ? new Material(ShaderDecal) : new Material(ShaderStandard);
-            TargetFace.name = "TargetFace";
-            TargetFace.mainTexture = MakeTargetTexture();
-            TargetFace.SetColor("_Color", Color.white);
+            TargetFace = NewMat(ShaderDecal != null ? ShaderDecal : ShaderStandard, "TargetFace");
+            if (TargetFace != null)
+            {
+                TargetFace.mainTexture = MakeTargetTexture();
+                TargetFace.SetColor("_Color", Color.white);
+            }
+        }
+
+        static Material NewMat(Shader shader, string name)
+        {
+            if (shader == null)
+            {
+                Debug.LogError("[GunRange] Missing shader for material '" + name + "'. Material skipped.");
+                return null;
+            }
+            Material m = new Material(shader);
+            m.name = name;
+            return m;
         }
 
         public static Material Pbr(string name, Color color, float metallic, float smoothness)
         {
-            Material m = new Material(ShaderStandard);
-            m.name = name;
+            Material m = NewMat(ShaderStandard, name);
+            if (m == null) return null;
             m.SetColor("_Color", color);
             m.SetFloat("_Metallic", metallic);
             m.SetFloat("_Glossiness", smoothness);
@@ -132,8 +174,8 @@ namespace GunRange
 
         public static Material Emissive(string name, Color color, float intensity)
         {
-            Material m = new Material(ShaderStandard);
-            m.name = name;
+            Material m = NewMat(ShaderStandard, name);
+            if (m == null) return null;
             m.SetColor("_Color", color * 0.8f);
             m.SetFloat("_Metallic", 0.0f);
             m.SetFloat("_Glossiness", 0.7f);

@@ -134,6 +134,8 @@ namespace GunRange
 
         void Update()
         {
+            // If Awake failed before the hands were built, do nothing instead of throwing every frame.
+            if (left == null || right == null) return;
             float dt = Time.deltaTime;
             if (dt > 0.1f) dt = 0.1f;
             FixTrackingOrigin();
